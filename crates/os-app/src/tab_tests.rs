@@ -947,7 +947,7 @@ fn hint_dump() {
     };
     app.paint(&mut c, None);
     take(&app);
-    for w in [Win::ChannelRack, Win::Mixer, Win::PianoRoll, Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
+    for w in [Win::ChannelRack, Win::Mixer, Win::PianoRoll, Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Jam, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
         app.state.raise(w);
         app.paint(&mut c, None);
         take(&app);
@@ -974,7 +974,7 @@ fn every_control_says_what_it_does() {
     let mut app = app();
     app.paint(&mut c, None);
     check(&app, "Arranger");
-    for w in [Win::ChannelRack, Win::Mixer, Win::PianoRoll, Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
+    for w in [Win::ChannelRack, Win::Mixer, Win::PianoRoll, Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Jam, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
         app.state.raise(w);
         app.paint(&mut c, None);
         check(&app, &format!("{w:?}"));

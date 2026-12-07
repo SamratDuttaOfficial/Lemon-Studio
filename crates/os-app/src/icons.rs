@@ -4,7 +4,7 @@
 
 //! Toolbar and window-button icons, and the Lemon Studio logo. Placeholders taken from Tabler Icons (MIT, see `tabler.rs`);
 //! each only suggests its function (no artwork is copied from any other program). Where Tabler has nothing that fits,
-//! Lemon Studio draws its own on the same grid (`KICK`).
+//! Lemon Studio draws its own on the same grid (`KICK`, `JAM`).
 
 use os_ui::{Canvas, Color, Glyph, Rect};
 
@@ -47,6 +47,7 @@ pub enum Icon {
     Plug,
     Kick,
     Touch,
+    Jam,
     ArrowRight,
     ArrowLeft,
     ArrowUp,
@@ -85,6 +86,10 @@ pub enum Icon {
 /// A kick drum seen from the side on its two legs, its pedal's beater against the head (the Tempo tapper). Lemon
 /// Studio's own, in Tabler's style: 24-unit grid, outline, absolute M/L/C/Z only.
 const KICK: TablerIcon = TablerIcon { filled: false, d: "M 13.5 10.5 C 13.5 14.366 12.381 17.5 11 17.5 C 9.619 17.5 8.5 14.366 8.5 10.5 C 8.5 6.634 9.619 3.5 11 3.5 C 12.381 3.5 13.5 6.634 13.5 10.5 Z M 11 3.5 L 19 3.5 M 11 17.5 L 19 17.5 M 19 3.5 C 20.381 3.5 21.5 6.634 21.5 10.5 C 21.5 14.366 20.381 17.5 19 17.5 M 3 21 L 8 19.5 M 4.8 20.5 L 6.4 12.6 M 8.3 10.8 C 8.3 11.628 7.628 12.3 6.8 12.3 C 5.972 12.3 5.3 11.628 5.3 10.8 C 5.3 9.972 5.972 9.3 6.8 9.3 C 7.628 9.3 8.3 9.972 8.3 10.8 Z M 12 17.3 L 11 21 M 18 17.3 L 19 21" };
+
+/// A guitar pick with an eighth note on it (Lemon Jam, the easy instrument player). Lemon Studio's own, in Tabler's
+/// style: 24-unit grid, outline, absolute M/L/C/Z only.
+const JAM: TablerIcon = TablerIcon { filled: false, d: "M 12 21 C 8 17 4.5 12.5 4.5 8.5 C 4.5 5.5 7.5 3.5 12 3.5 C 16.5 3.5 19.5 5.5 19.5 8.5 C 19.5 12.5 16 17 12 21 Z M 9 13.5 C 9 12.672 9.672 12 10.5 12 C 11.328 12 12 12.672 12 13.5 C 12 14.328 11.328 15 10.5 15 C 9.672 15 9 14.328 9 13.5 Z M 12 13.5 L 12 7.5 L 14.5 8.5" };
 
 /// Tabler's `arrow-back-up` mirrored left to right (an undone step, spec: ui/settings-choices.md "Undo history: the
 /// four checks (2026-10-16)").
@@ -136,6 +141,7 @@ fn shape(icon: Icon) -> &'static TablerIcon {
         Icon::Plug => &tb::PLUG,
         Icon::Kick => &KICK,
         Icon::Touch => &tb::HAND_FINGER,
+        Icon::Jam => &JAM,
         Icon::ArrowRight => &tb::CARET_RIGHT,
         Icon::ArrowLeft => &tb::CARET_LEFT,
         Icon::ArrowUp => &tb::CARET_UP,

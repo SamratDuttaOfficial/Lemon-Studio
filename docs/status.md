@@ -364,6 +364,8 @@ and Touch controller. Kept with the program's settings, not the project. Which w
 - Lemon Limiter (Fruity Limiter: limiter, compressor and noise gate), Lemon Reverb (Fruity Reeverb 2) and Lemon
   Delay (Fruity Delay 3), also VST3 and CLAP plugins. A project's Fruity Reeverb 2, Fruity Delay 3 and Fruity Limiter
   slots play through the same sound (the Limiter's compressor, gate, look-ahead and sidechain included)
+- Lemon Jam, the instrument behind the Lemon Jam window (see Note input), as a VST3 and CLAP plugin: one layer's
+  sound (its preset with tone, space, echo, drive, breath and human touch), played from MIDI in other hosts
 - Every Lemon plugin is built into Lemon Studio, so none needs a plugin file; the VST3 and CLAP bundles are for other
   hosts. A project stores the built-in effects other than the EQ as wrapped CLAP plugins, as it stored their bundles
 - Lemon Soft Clipper, Lemon Fast Distortion, Lemon Balance, Lemon Stereo Enhancer, Lemon Transient Processor, Lemon
@@ -483,6 +485,18 @@ and Touch controller. Kept with the program's settings, not the project. Which w
 - Mouse, computer keyboard and MIDI controllers; notes play the selected channel
 - Touch controller (VIEW, Alt+F7 or the toolbar's touch button): 4 x 4 pads or a two-octave keyboard, played
   with the mouse, with octave steps
+- Lemon Jam (VIEW, Alt+J or the toolbar's pick button), the easy instrument player for people who don't read music:
+  pick an instrument and a preset (68 instruments, 150 presets: drum kits, guitars with their tunings and effects,
+  keys, strings, winds, brass, synths, mallets, world instruments and voices), a key and one of 30 scales, and the
+  typing keyboard plays only notes of that scale: the home row (A to ') walks the scale from the key, the row above
+  goes an octave up, the row below an octave down and the number row plays the scale's chords (strummed on guitars).
+  Drums put their pieces on the keys. A background metronome, tempo, loop length, swing, snap and note repeat; a
+  Human touch amount that moves timing, velocity and pitch a little; breath before a wind's phrases. Up to 8 layers,
+  each recorded into the loop (count-in, undo of the last take) with mute, solo and level, and 28 styles (artists
+  such as Pink Floyd, Hans Zimmer, Mono, Anuv Jain and Cigarettes After Sex, and genres) that set up the band, the
+  key and the tempo. Add to song puts each heard layer on a new Lemon Jam channel and the notes in one new pattern
+  with its clip at the song position (one undo step). The styles are only inspired by the artists' sound; they are
+  not made or approved by them
 - Note recording (the toolbar's Record button): armed and playing, notes from the typing keyboard, MIDI or the Touch
   controller go into the current pattern, quantized to the main snap; a take replaces the notes that start inside it
   and is one undo step; in SONG mode a clip of the pattern is placed where none plays, and made longer when the

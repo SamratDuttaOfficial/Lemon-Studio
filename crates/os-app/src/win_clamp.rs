@@ -109,6 +109,7 @@ pub fn rect_of(s: &State, w: Win) -> Option<Rect> {
         Win::Perf => views::perf::rect(s),
         Win::Tapper => views::tapper::rect(s),
         Win::Touch => views::touch::rect(s),
+        Win::Jam => views::jam::rect(s),
         Win::Events => views::events::rect(s),
         Win::Strum => views::strum::rect(s),
         Win::Arp => views::arpeggiate::rect(s),
@@ -127,6 +128,7 @@ fn set_pos(s: &mut State, w: Win, pos: (f32, f32)) {
         Win::Perf => s.perf.pos = pos,
         Win::Tapper => s.tapper.pos = pos,
         Win::Touch => s.touch.pos = pos,
+        Win::Jam => s.jam.pos = pos,
         Win::Events => s.events.pos = pos,
         Win::Strum => s.strum.pos = pos,
         Win::Arp => s.arp.pos = pos,
@@ -156,7 +158,7 @@ pub fn keep_all(s: &mut State) -> bool {
         return false;
     }
     let mut moved = false;
-    for w in [Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
+    for w in [Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Jam, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
         let Some(r) = rect_of(s, w) else { continue };
         let pos = keep(r.x, r.y, r.w, work);
         if pos != (r.x, r.y) {
@@ -181,7 +183,7 @@ impl App {
                 s.wins[i].rect = inside(s.float_rect(w), work, w.min_size());
             }
         }
-        for w in [Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
+        for w in [Win::Plugin, Win::Perf, Win::Tapper, Win::Touch, Win::Jam, Win::Strum, Win::Arp, Win::PianoDlg, Win::Events] {
             if let Some(r) = rect_of(s, w) {
                 let to = inside(r, work, (r.w, r.h));
                 set_pos(s, w, (to.x, to.y));

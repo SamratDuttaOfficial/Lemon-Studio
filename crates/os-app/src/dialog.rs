@@ -57,6 +57,8 @@ fn accel(label: &str) -> char {
 pub enum Then {
     /// Nothing (an information box).
     Nothing,
+    /// Lemon Jam: a style is to replace layers that hold notes (Yes replaces them, `App::jam_style_now`).
+    JamStyle(usize),
     /// The save-changes question before `Next`: Yes saves first, No goes on, Cancel stays.
     Discard(Next),
     /// Where to save the project (Save as, or Save of a project without a file), then `Next` once it is saved.

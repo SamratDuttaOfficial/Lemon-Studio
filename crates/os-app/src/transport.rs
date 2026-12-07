@@ -418,10 +418,18 @@ enum Cmd {
     Factory(Option<PathBuf>),
     /// Disk recording started or ended (`Transport::record_tracks`): the playback's engine takes it at once.
     Record,
+    /// A sound of the interface's own (Lemon Jam's window): made at the device's rate and played from the next block;
+    /// the device stays open while it is alive.
+    Source(SourceMaker, SourceAlive),
     /// Tests: the open device fails as if it went away.
     #[cfg(test)]
     FailDevice,
 }
+
+/// Makes a sound for the output at the device's sample rate (on the audio thread, once it is open).
+pub(crate) type SourceMaker = Box<dyn FnOnce(u32) -> Box<dyn crate::device::Source> + Send>;
+/// Whether such a sound is still wanted: once it is not, the device may close (the sound detaches itself).
+pub(crate) type SourceAlive = Box<dyn Fn() -> bool + Send>;
 
 /// Where an export is (`Transport::export_status`).
 #[derive(Debug, Clone, PartialEq)]
@@ -668,6 +676,13 @@ impl Transport {
     /// Play the playlist of `project` once on the preview stream (spec: ui/playlist.md §10, clip Preview).
     pub fn preview_song(&self, project: Project) {
         let _ = self.tx.send(Cmd::PreviewSong(Box::new(project)));
+    }
+
+    /// Plays a sound of the interface's own (Lemon Jam's window) on the output, beside playback: `make` makes it at the
+    /// device's sample rate once the device is open. The device stays open while `alive` says so. A sound the device let
+    /// go of (new audio settings, a device that went away, Auto close) is not made again: its owner sees it stop.
+    pub(crate) fn add_source(&self, make: SourceMaker, alive: SourceAlive) {
+        let _ = self.tx.send(Cmd::Source(make, alive));
     }
 
     /// Start a live note: mixed into playback while playing, else on the live stream (kept open, so
@@ -1311,6 +1326,8 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
     let mut live_project: Option<Project> = None;
     // Streams that were stopped and finish their fade before they are dropped.
     let mut closing: Vec<(Session, Instant)> = Vec::new();
+    // A sound of the interface's own playing (`Transport::add_source`): the device stays open while it is alive.
+    let mut extra: Option<SourceAlive> = None;
     let mut reset_pending = false;
     // The pending reset also silences the hosted effects (Stop).
     let mut reset_fx_pending = false;
@@ -1377,6 +1394,22 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
             // The output is closed by Auto close: previews and live notes find no stream and open none.
             // So is a device that failed, until it opens again.
             Ok(Cmd::Preview(_) | Cmd::PreviewFor(..) | Cmd::PreviewSong(_) | Cmd::NoteOn(..) | Cmd::Midi(..) | Cmd::TapClick(..)) if closed || lost.is_some() => {}
+            Ok(Cmd::Source(make, alive)) => {
+                // Not while the output is let go of (Auto close) or lost: its owner tries again.
+                if !closed && lost.is_none() && alive() {
+                    let opened = device.open().map(|o| o.info.clone());
+                    match opened {
+                        Ok(info) => {
+                            publish(&shared, &info);
+                            match device.add(make(info.rate)) {
+                                Ok(()) => extra = Some(alive),
+                                Err(e) => report(&shared, e),
+                            }
+                        }
+                        Err(e) => report(&shared, e),
+                    }
+                }
+            }
             Ok(Cmd::Update) => {
                 if let Some(project) = latest.lock().ok().and_then(|mut l| l.take()) {
                     for s in [session.as_mut(), live.as_mut()].into_iter().flatten() {
@@ -1546,7 +1579,9 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
                 preview_until = None;
                 closing.clear();
                 // The next stream opens the device with the new settings; a device that failed is tried with them at
-                // once. Until one opens, the page says so rather than show the device let go of.
+                // once. Until one opens, the page says so rather than show the device let go of. A sound of the
+                // interface's own goes with it (its owner makes it again).
+                extra = None;
                 device.close();
                 if let Ok(mut o) = shared.opened.lock() {
                     *o = None;
@@ -1625,6 +1660,7 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
             }
             Ok(Cmd::Close) => {
                 closed = true;
+                extra = None;
                 // The playback (paused by the app) is held where it was heard; every stream fades out and closes, then
                 // the instruments are reset as after Stop (without the rewind: the transport is paused).
                 if let Some(s) = session.take() {
@@ -1667,6 +1703,7 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
             Ok(Cmd::FailDevice) => device.fail("test"),
             Ok(Cmd::Export(project, mode, rate, job)) => {
                 // Every stream that could process the plugins goes at once (no fade), and they start from silence.
+                extra = None;
                 session = None;
                 live = None;
                 preview = None;
@@ -1712,6 +1749,7 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
                 preview = None;
                 preview_until = None;
                 closing.clear();
+                extra = None;
                 device.close();
                 // As after Reopen: the new engines do not know the notes the old ones held at the instruments.
                 reset_instruments(&inst);
@@ -1783,7 +1821,10 @@ fn audio_thread(rx: Receiver<Cmd>, shared: Arc<Shared>, latest: Arc<Mutex<Option
         // The device frees the streams it let go of; with none left it lets go of the device (Auto close: also one
         // that would stay open).
         device.collect();
-        if session.is_none() && live.is_none() && preview.is_none() && closing.is_empty() {
+        if extra.as_ref().is_some_and(|alive| !alive()) {
+            extra = None;
+        }
+        if session.is_none() && live.is_none() && preview.is_none() && closing.is_empty() && extra.is_none() {
             if closed {
                 device.close();
             } else {

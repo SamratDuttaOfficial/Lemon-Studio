@@ -32,6 +32,7 @@ pub mod tabs;
 pub mod piano_dlg;
 pub mod tapper;
 pub mod touch;
+pub mod jam;
 pub mod events;
 pub mod theme_preview;
 pub mod toolbar;
@@ -232,6 +233,7 @@ pub fn paint(ui: &mut Ui, s: &State, f: &FrameInfo) -> usize {
             Win::Perf => ui.part(Seg::Win(win), a, |ui| perf::paint(ui, s, f)),
             Win::Tapper => ui.part(Seg::Win(win), a, |ui| tapper::paint(ui, s, f)),
             Win::Touch => ui.part(Seg::Win(win), a, |ui| touch::paint(ui, s, f)),
+            Win::Jam => ui.part(Seg::Win(win), a, |ui| jam::paint(ui, s, f)),
             Win::Strum => ui.part(Seg::Win(win), a, |ui| strum::paint(ui, s, f)),
             Win::Arp => ui.part(Seg::Win(win), a, |ui| arpeggiate::paint(ui, s, f)),
             Win::PianoDlg => ui.part(Seg::Win(win), a, |ui| piano_dlg::paint(ui, s, f)),
@@ -329,6 +331,7 @@ pub fn paint_area(s: &State, w: Win) -> Rect {
         Win::Perf => perf::bounds(s),
         Win::Tapper => tapper::bounds(s),
         Win::Touch => touch::bounds(s),
+        Win::Jam => jam::bounds(s),
         Win::Strum => strum::bounds(s),
         Win::Arp => arpeggiate::bounds(s),
         Win::PianoDlg => piano_dlg::bounds(s),

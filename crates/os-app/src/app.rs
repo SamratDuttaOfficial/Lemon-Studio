@@ -43,6 +43,8 @@ pub enum Win {
     Tapper,
     /// The Touch controller (spec: ui/touch-controller.md).
     Touch,
+    /// Lemon Jam, the easy instrument player (`crate::jam_win`).
+    Jam,
     /// The piano roll's Strum dialog (spec: ui/piano-strum.md).
     Strum,
     /// The piano roll's Arpeggiate dialog (spec: ui/piano-arpeggiate.md).
@@ -186,6 +188,8 @@ pub enum Action {
     Tapper(crate::tapper::TapAct),
     /// The Touch controller's controls (spec: ui/touch-controller.md).
     Touch(crate::touch::TouchAct),
+    /// Lemon Jam's controls (`crate::jam_win`).
+    Jam(crate::jam_win::JamAct),
     /// The Strum dialog's switches and buttons (spec: ui/piano-strum.md).
     Strum(crate::strum::Act),
     /// The Arpeggiate dialog's buttons, switches and menus (spec: ui/piano-arpeggiate.md).
@@ -860,6 +864,8 @@ pub enum Drag {
     LinkBox { part: crate::remote::RAct, y0: f32, steps: i32 },
     /// A Touch controller pad or key held: the note follows the mouse (spec: ui/touch-controller.md §2).
     Touch,
+    /// A key of Lemon Jam's keyboard held by the mouse (the note follows it), or one of its sliders dragged.
+    Jam,
     /// A stroke in the event editor (spec: ui/event-editor.md §3).
     Events(crate::events::Stroke),
     /// Vertical drag on the pattern name box steps the number (spec: ui/pattern-menu.md §1).
@@ -982,6 +988,8 @@ pub struct State {
     /// The Tempo tapper: where it is, the count of taps, the pad's flash.
     pub tapper: crate::tapper::TapperUi,
     pub touch: crate::touch::TouchUi,
+    /// Lemon Jam's window, its jam and its sound (`crate::jam_win`).
+    pub jam: crate::jam_win::JamUi,
     /// The event editor: the control it shows, its view, tool and selection.
     pub events: crate::events::EventsUi,
     /// The piano roll's Strum dialog: where it is, its settings and its preview session.
@@ -1481,6 +1489,7 @@ impl App {
                 perf: crate::perf::Perf::default(),
                 tapper: Default::default(),
                 touch: Default::default(),
+            jam: Default::default(),
                 events: Default::default(),
                 strum: Default::default(),
                 arp: Default::default(),
@@ -1970,7 +1979,7 @@ impl App {
             self.invalidate();
             return;
         }
-        let tool = |w: &Win| matches!(w, Win::Perf | Win::Tapper | Win::Touch | Win::Strum | Win::Arp | Win::PianoDlg | Win::Events);
+        let tool = |w: &Win| matches!(w, Win::Perf | Win::Tapper | Win::Touch | Win::Jam | Win::Strum | Win::Arp | Win::PianoDlg | Win::Events);
         if let Some(&w) = self.state.z.last().filter(|w| !self.state.no_focus && tool(w)) {
             self.act(Action::CloseWin(w));
             self.invalidate();
@@ -2157,6 +2166,11 @@ impl App {
             Then::DeleteToolbarPreset(path) => {
                 if reply == Reply::Button(Answer::Yes) {
                     self.toolbar_deleted(path);
+                }
+            }
+            Then::JamStyle(i) => {
+                if reply == Reply::Button(Answer::Yes) {
+                    self.jam_style_now(i);
                 }
             }
             Then::RackSample(row) => {
@@ -3102,7 +3116,7 @@ impl App {
             .iter()
             .skip_while(|&&w| w != Win::Playlist)
             .skip(1)
-            .filter(|w| matches!(w, Win::Mixer | Win::PianoRoll | Win::ChannelRack | Win::Plugin | Win::Perf | Win::Tapper | Win::Touch | Win::Strum | Win::Arp | Win::PianoDlg | Win::Events))
+            .filter(|w| matches!(w, Win::Mixer | Win::PianoRoll | Win::ChannelRack | Win::Plugin | Win::Perf | Win::Tapper | Win::Touch | Win::Jam | Win::Strum | Win::Arp | Win::PianoDlg | Win::Events))
             .map(|&w| Cover { bounds: self.win_bounds(w).outset(1.0), win: Some(w), solid: self.win_solid(w) })
             .collect();
         if !s.toolbar.hidden {
@@ -3128,6 +3142,7 @@ impl App {
             Win::Perf => Some(views::perf::rect(s)),
             Win::Tapper => Some(views::tapper::rect(s)),
             Win::Touch => Some(views::touch::rect(s)),
+            Win::Jam => Some(views::jam::rect(s)),
             Win::Strum => Some(views::strum::rect(s)),
             Win::Arp => Some(views::arpeggiate::rect(s)),
             Win::PianoDlg => Some(views::piano_dlg::rect(s)),
@@ -3788,6 +3803,7 @@ impl App {
             Win::Perf => self.damage_rect(views::perf::bounds(&self.state)),
             Win::Tapper => self.damage_rect(views::tapper::bounds(&self.state)),
             Win::Touch => self.damage_rect(views::touch::bounds(&self.state)),
+            Win::Jam => self.damage_rect(views::jam::bounds(&self.state)),
             Win::Strum => self.damage_rect(views::strum::bounds(&self.state)),
             Win::Arp => self.damage_rect(views::arpeggiate::bounds(&self.state)),
             Win::PianoDlg => self.damage_rect(views::piano_dlg::bounds(&self.state)),
@@ -3945,6 +3961,7 @@ impl App {
     /// FPS): the shell should tick at animation rate.
     pub fn animating(&self) -> bool {
         self.transport.playing()
+            || self.jam_animating()
             || matches!(self.drag, Some(Drag::SongPosHold { .. }))
             || self.state.monitor.active()
             || self.state.mixer.meters.iter().any(|m| m.active())
@@ -4067,6 +4084,7 @@ impl App {
         // CPU panel (spec: ui/main-window.md §13) and the Plugin performance monitor: a reading at the panel's refresh
         // rate.
         let now = std::time::Instant::now();
+        self.jam_tick(now);
         self.song_pos_tick(now);
         self.hold_tick(now);
         self.ease_tick(now);
@@ -5438,6 +5456,7 @@ impl App {
                     self.drag = Some(Drag::ControlErase { last_x: x });
                 }
                 Drag::Touch => self.touch_drag(x, y),
+                Drag::Jam => self.jam_drag(x, y),
                 Drag::Events(st) => self.events_drag(st, x, y),
                 Drag::PianoKeys { key } => {
                     if let Some(g) = self.piano_geom() {
@@ -5856,6 +5875,7 @@ impl App {
             Action::Perf(p) => matches!(p, crate::perf::PerfAct::Sort(_) | crate::perf::PerfAct::ResetOnTransport | crate::perf::PerfAct::Freeze),
             Action::Tapper(t) => *t == crate::tapper::TapAct::Apply,
             Action::Touch(t) => !matches!(t, crate::touch::TouchAct::Note(_)),
+            Action::Jam(a) => !matches!(a, crate::jam_win::JamAct::Key(..) | crate::jam_win::JamAct::Slider(_)),
             Action::Events(a) => matches!(a, crate::events::EvAct::Tool(_)),
             Action::CableDebug(d) => !matches!(d, crate::cable::DebugAct::Param(_)),
             Action::TypeIn(t) => !matches!(t, crate::typein::TiAct::Field),
@@ -6160,6 +6180,7 @@ impl App {
             Win::Perf => views::perf::bounds(&self.state),
             Win::Tapper => views::tapper::bounds(&self.state),
             Win::Touch => views::touch::bounds(&self.state),
+            Win::Jam => views::jam::bounds(&self.state),
             Win::Strum => views::strum::bounds(&self.state),
             Win::Arp => views::arpeggiate::bounds(&self.state),
             Win::PianoDlg => views::piano_dlg::bounds(&self.state),
@@ -6691,6 +6712,7 @@ impl App {
             }
             Some(Drag::SongRuler) => self.song_pos_release(),
             Some(Drag::Touch) => self.touch_hold(None),
+            Some(Drag::Jam) => self.jam_mouse_up(),
             Some(Drag::Events(st)) => self.events_release(st),
             Some(Drag::BarEdge { .. }) => self.state.piano.bar_span = None,
             Some(Drag::ThemeKnob { .. } | Drag::PickSv(_) | Drag::PickHue(_)) => self.theme_store(),
@@ -7149,6 +7171,11 @@ impl App {
             self.browser_wheel(dy + dx);
             return None;
         }
+        // Lemon Jam: a slider, the tempo, the octave, the loop's length or the key a step.
+        if let Some(Action::Jam(a)) = area {
+            self.jam_wheel(a, dy + dx);
+            return None;
+        }
         // The Limit dialog's keyboard: a white key a notch, up toward the high keys (spec: ui/piano-limit.md §5).
         if let Some(Action::PianoDlg(crate::piano_dlg::Act::Keys | crate::piano_dlg::Act::Ruler | crate::piano_dlg::Act::Scroll)) = area {
             let d = &mut self.state.piano_dlg;
@@ -7554,6 +7581,7 @@ impl App {
             // spec: ui/tempo-tapper.md §1
             Key::Named(NamedKey::F5) if ctrl => self.act(Action::ToggleWin(Win::Tapper)),
             Key::Named(NamedKey::F7) if alt && !ctrl => self.act(Action::ToggleWin(Win::Touch)),
+            Key::Character(c) if alt && !ctrl && c.eq_ignore_ascii_case("j") => self.act(Action::ToggleWin(Win::Jam)),
             Key::Named(NamedKey::F5) => self.tab_key(Win::Playlist),
             Key::Named(NamedKey::F6) => self.tab_key(Win::ChannelRack),
             Key::Named(NamedKey::Tab) if ctrl => self.flip_tab(),
@@ -7825,6 +7853,10 @@ impl App {
         // So does a box of the settings window's Info page, and a browser folder cell.
         if pressed && (self.info_editing() || self.folder_cell_editing() || self.name_editing()) {
             return false;
+        }
+        // Lemon Jam in front plays its own instruments from the keys (`crate::jam_win`).
+        if self.jam_key(code, pressed, ctrl, alt) {
+            return true;
         }
         if !pressed {
             let Some(i) = self.typing_held.iter().position(|h| h.0 == code) else { return false };
@@ -8297,6 +8329,7 @@ impl App {
             Action::Perf(p) => self.perf_act(p),
             Action::Tapper(a) => self.tapper_act(a),
             Action::Touch(a) => self.touch_act(a),
+            Action::Jam(a) => self.jam_act(a),
             Action::Strum(a) => self.strum_act(a),
             Action::Arp(a) => self.arp_act(a),
             Action::PianoDlg(a) => self.piano_dlg_act(a),
@@ -8415,6 +8448,7 @@ impl App {
             Action::ToggleWin(Win::Perf) => self.toggle_perf(),
             Action::ToggleWin(Win::Tapper) => self.toggle_tapper(),
             Action::ToggleWin(Win::Touch) => self.toggle_touch(),
+            Action::ToggleWin(Win::Jam) => self.toggle_jam(),
             Action::PanelTab(w) => s.raise(w),
             Action::ToggleWin(w) => {
                 if s.shown(w) && s.in_front(w) {
@@ -8571,6 +8605,7 @@ impl App {
                     Win::Perf => s.perf.pos,
                     Win::Tapper => s.tapper.pos,
                     Win::Touch => s.touch.pos,
+                    Win::Jam => s.jam.pos,
                     Win::Strum => s.strum.pos,
                     Win::Arp => s.arp.pos,
                     Win::PianoDlg => s.piano_dlg.pos[s.piano_dlg.tool.index()],
@@ -8622,6 +8657,7 @@ impl App {
             Action::Util(Util::AudioEditor) => self.audio_editor(0, false),
             Action::Util(Util::NewAudioEditor) => self.audio_editor(0, true),
             Action::CloseWin(Win::Perf) => self.close_perf(),
+            Action::CloseWin(Win::Jam) => self.close_jam(),
             Action::CloseWin(Win::Strum) => {
                 crate::strum::cancel(s);
                 s.hide(Win::Strum);
@@ -9340,7 +9376,7 @@ pub(crate) fn lift_windows(s: &mut State, dy: f32) {
     for w in &mut s.wins {
         lift(&mut w.rect.y);
     }
-    for pos in [&mut s.plugin_pos, &mut s.perf.pos, &mut s.tapper.pos, &mut s.touch.pos, &mut s.strum.pos, &mut s.arp.pos, &mut s.events.pos] {
+    for pos in [&mut s.plugin_pos, &mut s.perf.pos, &mut s.tapper.pos, &mut s.touch.pos, &mut s.jam.pos, &mut s.strum.pos, &mut s.arp.pos, &mut s.events.pos] {
         lift(&mut pos.1);
     }
     for pos in &mut s.piano_dlg.pos {
@@ -19649,6 +19685,7 @@ mod tests {
             (Action::PickerOpen, "Open the Plugin palette (F8)"),
             (Action::ProjectPicker, "Open the Clip palette, right-click: Plugin palette (Ctrl+F8)"),
             (Action::ToggleWin(Win::Touch), "Show or hide the Touch controller (Alt+F7)"),
+            (Action::ToggleWin(Win::Jam), "Show or hide Lemon Jam, the easy instrument player (Alt+J)"),
         ] {
             assert_eq!(hint(&app, &a), h);
         }

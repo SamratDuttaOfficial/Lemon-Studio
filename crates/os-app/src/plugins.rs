@@ -275,11 +275,13 @@ pub fn builtin() -> Vec<Available> {
     static CITRUS: OnceLock<Option<Arc<os_clap::Library>>> = OnceLock::new();
     static SLICER: OnceLock<Option<Arc<os_clap::Library>>> = OnceLock::new();
     static DRUMS: OnceLock<Option<Arc<os_clap::Library>>> = OnceLock::new();
+    static JAM: OnceLock<Option<Arc<os_clap::Library>>> = OnceLock::new();
     let mut v = linked(&LIB, &lemon_sampler::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, LEMON_SAMPLER);
     v.extend(linked(&OSC3, &lemon_3x_osc::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::osc3::LEMON_TRIO));
     v.extend(linked(&CITRUS, &citrus::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::citrus::CITRUS));
     v.extend(linked(&SLICER, &lemon_slicer::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::slicer::LEMON_SLICER));
     v.extend(linked(&DRUMS, &lemon_drum_sampler::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, crate::drums::LEMON_DRUMS));
+    v.extend(linked(&JAM, &lemon_jam::LINKED_CLAP_ENTRY as *const _ as *const std::ffi::c_void, LEMON_JAM));
     v
 }
 
@@ -1420,6 +1422,11 @@ pub fn retired_count() -> usize {
 pub const LEMON_SAMPLER: &str = "Lemon Sampler";
 /// Name of Lemon Studio's parametric EQ plugin.
 pub const LEMON_EQ: &str = "Lemon Parametric EQ";
+/// Lemon Jam, the easy instrument player: the instrument of the channels its window adds to the song (`crate::jam_win`).
+pub const LEMON_JAM: &str = "Lemon Jam";
+/// Lemon Studio's instruments compiled in that have no file plugin of their own to be stored as (`builtin`): a project
+/// stores them wrapped, as it stores the effects of `LINKED_EFFECTS` (`project_plugins::is_wrapped`).
+pub const LINKED_INSTRUMENTS: [&str; 1] = [LEMON_JAM];
 /// Lemon Studio's effects compiled in besides the EQ (`builtin_effects`, in this order). They have no file plugin of
 /// their own to be stored as, so a project stores them wrapped, as it stored their plugin files
 /// (`project_plugins::is_wrapped`).

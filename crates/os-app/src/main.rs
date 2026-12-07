@@ -141,6 +141,7 @@ mod piano_dlg;
 mod arpeggiate;
 mod tapper;
 mod touch;
+mod jam_win;
 mod events;
 mod record;
 mod recent;
@@ -1093,6 +1094,7 @@ impl ApplicationHandler for Shell {
                     self.grab = None;
                     self.unmax = None;
                     self.app.typing_release_all();
+                    self.app.jam_release_all();
                     window.request_redraw();
                 }
             }

@@ -276,7 +276,7 @@ fn panel(ui: &mut Ui, c: &Ctx, p: Panel) -> bool {
         Panel::Snap => snap(ui, c),
         Panel::Pattern => pattern(ui, c),
         Panel::Windows => return window_buttons(ui, c, 0..5),
-        Panel::Tools => return window_buttons(ui, c, 5..9),
+        Panel::Tools => return window_buttons(ui, c, 5..10),
         Panel::Space | Panel::Flex => {}
     }
     true
@@ -904,7 +904,7 @@ fn pattern(ui: &mut Ui, c: &Ctx) {
     icons::draw(ui.c, Icon::Plus, add, t.glyph);
 }
 
-/// Window buttons `which` of the row of nine (spec: ui/toolbar-buttons.md §2; right clicks in `App::toolbar_right`):
+/// Window buttons `which` of the row of ten (spec: ui/toolbar-buttons.md §2; right clicks in `App::toolbar_right`):
 /// the window buttons are the first five, the pickers and tools the rest.
 fn window_buttons(ui: &mut Ui, c: &Ctx, which: Range<usize>) -> bool {
     let a = c.a;
@@ -918,6 +918,7 @@ fn window_buttons(ui: &mut Ui, c: &Ctx, which: Range<usize>) -> bool {
         (Icon::Plug, Action::PickerOpen, "Open the Plugin palette (F8)"),
         (Icon::Kick, Action::ToggleWin(Win::Tapper), "Show or hide Tap tempo (Ctrl+F5)"),
         (Icon::Touch, Action::ToggleWin(Win::Touch), "Show or hide the Touch controller (Alt+F7)"),
+        (Icon::Jam, Action::ToggleWin(Win::Jam), "Show or hide Lemon Jam, the easy instrument player (Alt+J)"),
         // FL's store button is hidden: its stand-in, a repository of free and open-source plugins (spec:
         // ui/main-window.md §3), had the plugin picker's icon. It is to come back with a shop icon.
     ];

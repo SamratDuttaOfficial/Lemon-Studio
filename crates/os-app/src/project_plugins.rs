@@ -58,20 +58,27 @@ pub fn has_recreation(id: &str) -> bool {
 }
 
 /// Whether a hosted plugin is saved inside the wrapper: CLAP, VST3 and VST2 plugins from plugin files, and the built-in
-/// effects that have no file plugin of their own to be saved as (`plugins::LINKED_EFFECTS`).
+/// effects and instruments that have no file plugin of their own to be saved as (`plugins::LINKED_EFFECTS`,
+/// `plugins::LINKED_INSTRUMENTS`).
 pub fn is_wrapped(d: &Descriptor) -> bool {
     #[cfg(test)]
     if WRAP_BUILTINS.with(|w| w.get()) {
         return matches!(d.format, Format::Clap | Format::Vst3 | Format::Vst2);
     }
-    matches!(d.format, Format::Clap | Format::Vst3 | Format::Vst2) && (!is_builtin(d) || crate::plugins::LINKED_EFFECTS.contains(&d.name.as_str()))
+    matches!(d.format, Format::Clap | Format::Vst3 | Format::Vst2) && (!is_builtin(d) || is_linked(d))
 }
 
-/// The project-file identity of a hosted plugin with its saved state. A built-in effect with no file plugin of its own
-/// (`plugins::LINKED_EFFECTS`) names its CLAP bundle in the per-user CLAP folder, where `bundle-plugins --install` puts
+/// A built-in Lemon plugin with no file plugin of its own (`plugins::LINKED_EFFECTS`, `plugins::LINKED_INSTRUMENTS`).
+fn is_linked(d: &Descriptor) -> bool {
+    let name = d.name.as_str();
+    crate::plugins::LINKED_EFFECTS.contains(&name) || crate::plugins::LINKED_INSTRUMENTS.contains(&name)
+}
+
+/// The project-file identity of a hosted plugin with its saved state. A built-in plugin with no file plugin of its own
+/// (`plugins::LINKED_EFFECTS`, `plugins::LINKED_INSTRUMENTS`) names its CLAP bundle in the per-user CLAP folder, where `bundle-plugins --install` puts
 /// it: the wrapper takes the format from the file's extension, and another host can find the bundle there.
 pub fn plugin_ref(d: &Descriptor, state: Vec<u8>) -> PluginRef {
-    let path = if is_builtin(d) && crate::plugins::LINKED_EFFECTS.contains(&d.name.as_str()) {
+    let path = if is_builtin(d) && is_linked(d) {
         let file = format!("{}.clap", d.name);
         os_clap::standard_dirs().into_iter().next().map_or_else(|| file.clone().into(), |dir| dir.join(&file))
     } else {

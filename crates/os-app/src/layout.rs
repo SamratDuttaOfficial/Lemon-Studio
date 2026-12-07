@@ -25,6 +25,7 @@ const WINS: [(Win, &str); 3] = [(Win::Playlist, "window_arranger"), (Win::Mixer,
 const PERF: &str = "window_plugin_performance";
 const TAPPER: &str = "window_tempo_tapper";
 const TOUCH: &str = "window_touch_controller";
+const JAM: &str = "window_lemon_jam";
 const MAIN: &str = "window_main";
 
 /// How tall a strip of the main window's top must be on a screen at the start, in `MainWin` units (`on_screens`).
@@ -62,7 +63,7 @@ pub fn restore(s: &mut State) {
         }
     }
     // Placed: they open there, not centred.
-    for (key, pos, placed) in [(PERF, &mut s.perf.pos, &mut s.perf.placed), (TAPPER, &mut s.tapper.pos, &mut s.tapper.placed), (TOUCH, &mut s.touch.pos, &mut s.touch.placed)] {
+    for (key, pos, placed) in [(PERF, &mut s.perf.pos, &mut s.perf.placed), (TAPPER, &mut s.tapper.pos, &mut s.tapper.placed), (TOUCH, &mut s.touch.pos, &mut s.touch.placed), (JAM, &mut s.jam.pos, &mut s.jam.placed)] {
         if let Some([x, y]) = numbers(key) {
             *pos = (x, y);
             *placed = true;
@@ -70,8 +71,8 @@ pub fn restore(s: &mut State) {
     }
 }
 
-/// Keeps where the windows inside the main window are, for the next start. The monitor, tapper and touch controller only
-/// once they have a place (opened in this run or an earlier one).
+/// Keeps where the windows inside the main window are, for the next start. The monitor, tapper, touch controller and Lemon Jam
+/// only once they have a place (opened in this run or an earlier one).
 pub fn save(s: &State) {
     for (w, key) in WINS {
         if let Some(i) = w.slot() {
@@ -79,7 +80,7 @@ pub fn save(s: &State) {
             keep(key, &[ws.rect.x, ws.rect.y, ws.rect.w, ws.rect.h, switch(ws.maxed), switch(ws.mini)]);
         }
     }
-    for (key, pos, placed) in [(PERF, s.perf.pos, s.perf.placed), (TAPPER, s.tapper.pos, s.tapper.placed), (TOUCH, s.touch.pos, s.touch.placed)] {
+    for (key, pos, placed) in [(PERF, s.perf.pos, s.perf.placed), (TAPPER, s.tapper.pos, s.tapper.placed), (TOUCH, s.touch.pos, s.touch.placed), (JAM, s.jam.pos, s.jam.placed)] {
         if placed {
             keep(key, &[pos.0, pos.1]);
         }

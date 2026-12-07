@@ -47,6 +47,8 @@ pub const STEP_EDIT: &str = "Step edit";
 pub const MIXER_VOLUME: &str = "Mixer track volume";
 /// A generator added to the rack (`plugin_menu::add_generator`).
 pub const ADD_CHANNEL: &str = "Add channel";
+/// Lemon Jam's layers added to the song: their channels, a pattern and its clip (`App::jam_to_song`).
+pub const ADD_JAM: &str = "Add jam to song";
 /// Channels deleted from the rack (`rack::delete_step`).
 pub const DELETE_CHANNEL: &str = "Delete channel";
 /// A value of Settings > Project changed (`timebase`).

@@ -2162,6 +2162,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "lemon-jam"
+version = "0.0.1"
+dependencies = [
+ "crossbeam-queue",
+ "lemon-small-fx",
+ "nih_plug",
+ "os-engine",
+ "os-plugkit",
+ "os-theme",
+ "os-ui",
+]
+
+[[package]]
 name = "lemon-limiter"
 version = "0.0.1"
 dependencies = [
@@ -3288,6 +3301,7 @@ dependencies = [
  "lemon-flanger",
  "lemon-formula-controller",
  "lemon-halo",
+ "lemon-jam",
  "lemon-limiter",
  "lemon-mouth",
  "lemon-parametric-eq-2",
