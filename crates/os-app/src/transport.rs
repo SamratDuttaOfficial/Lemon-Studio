@@ -898,7 +898,7 @@ impl Transport {
 
     /// The open device fails as if it was unplugged (it opens again, see `audio_thread`).
     #[cfg(test)]
-    fn fail_device(&self) {
+    pub(crate) fn fail_device(&self) {
         let _ = self.tx.send(Cmd::FailDevice);
     }
 

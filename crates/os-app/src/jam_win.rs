@@ -1160,6 +1160,68 @@ mod tests {
         }
     }
 
+    /// On a computer with an output device: the jam's sound plays on it at the device's rate, a key is heard, the loop
+    /// runs, the sound comes back after the device fails, and a closed window is no longer played. Plays one quiet
+    /// piano note: `cargo test -p os-app --bin lemonstudio --release jam_on_the_device -- --ignored`.
+    #[test]
+    #[ignore]
+    fn jam_on_the_device() {
+        let wait = |app: &mut App, ms: u64, done: &dyn Fn(&App) -> bool| -> bool {
+            let end = Instant::now() + Duration::from_millis(ms);
+            while Instant::now() < end {
+                app.jam_tick(Instant::now());
+                if done(app) {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            false
+        };
+        let mut app = App::new(None);
+        app.state.project = test_project();
+        app.toggle_jam();
+        let opened = wait(&mut app, 5000, &|a| a.state.jam.link.as_ref().is_some_and(|l| l.rate().is_some() && l.blocks() > 10));
+        assert!(opened, "the output device plays the jam's sound (device: {:?})", app.transport.opened());
+        let link = app.state.jam.link.clone().unwrap();
+        eprintln!("device: {:?}, rate {:?}", app.transport.opened().map(|d| d.name), link.rate());
+        // Quiet, without the metronome.
+        let jam = &mut app.state.jam;
+        jam.session.metronome = false;
+        jam.session.layers[0].volume = -18.0;
+        let mut cmds = jam.session.global_cmds();
+        cmds.extend(jam.session.layer_cmds(0));
+        app.jam_send(cmds);
+        assert!(wait(&mut app, 3000, &|a| a.state.jam.pending.is_empty()), "the instruments are made at the device's rate");
+
+        // A key is heard.
+        assert!(app.jam_key(KeyCode::KeyA, true, false, false));
+        assert!(wait(&mut app, 2000, &|a| a.state.jam.level > 0.0), "the key is heard");
+        eprintln!("level after a key: {:.3}", app.state.jam.level);
+        app.jam_key(KeyCode::KeyA, false, false, false);
+
+        // The loop runs, and stops.
+        app.jam_act(JamAct::Play);
+        assert!(wait(&mut app, 2000, &|a| a.state.jam.position().is_some_and(|p| p > f64::from(JAM_PPQ))), "the loop runs past its first beat");
+        app.jam_act(JamAct::Play);
+        assert!(wait(&mut app, 1000, &|a| !a.state.jam.playing()), "the loop stops");
+
+        // The device fails: the jam plays again (the same sound, or one made again by the watchdog).
+        let b = link.blocks();
+        app.transport.fail_device();
+        let again = |a: &App| a.state.jam.link.as_ref().is_some_and(|l| if Arc::ptr_eq(l, &link) { l.blocks() > b + 50 } else { l.blocks() > 20 });
+        assert!(wait(&mut app, 10_000, &again), "the jam plays again after the device failed");
+        eprintln!("made again: {}", !Arc::ptr_eq(app.state.jam.link.as_ref().unwrap(), &link));
+
+        // Closed, it is no longer played.
+        let link = app.state.jam.link.clone().unwrap();
+        app.close_jam();
+        assert!(link.closed() && app.state.jam.link.is_none());
+        std::thread::sleep(Duration::from_millis(200));
+        let b = link.blocks();
+        std::thread::sleep(Duration::from_millis(300));
+        assert_eq!(link.blocks(), b, "a closed jam is no longer played");
+    }
+
     /// The toolbar button, VIEW and Alt+J open it; every control has a tooltip; the home row plays the scale and Add to
     /// song puts what was recorded on the playlist, one channel a layer, in one undo step.
     #[test]
