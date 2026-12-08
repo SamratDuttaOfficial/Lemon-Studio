@@ -5,18 +5,20 @@
 //! Lemon Jam, the easy instrument player (VIEW > Lemon Jam, Alt+J, the toolbar's Jam button). Pick an instrument and
 //! one of its presets (or the style of a band, a composer or a genre), a key and a scale, and play the computer
 //! keyboard: the home row plays the scale from its root, the row above an octave up, the row below an octave down and
-//! the number row the scale's chords. Every key is a note of the scale, so nothing played is out of key. Layers record
-//! round a loop of a few bars with a metronome and a count-in; Add to song puts them on the playlist, each layer on a
-//! channel of its own played by the Lemon Jam instrument. The window is `views/jam.rs`; the sounds and the jam's rules
-//! are the `lemon-jam` crate.
+//! the number row the scale's chords. With chord keys on (the ` key) every letter key plays a chord of the key too:
+//! together, strummed or as an arpeggio, triads, sevenths, add nines, suspended or power chords. A drone on the key's
+//! root can sound under it all (the \ key; bagpipes drone by themselves). Every key is a note of the scale, so nothing
+//! played is out of key. Layers record round a loop of a few bars with a metronome and a count-in; Add to song puts
+//! them on the playlist, each layer on a channel of its own played by the Lemon Jam instrument. The window is
+//! `views/jam.rs`; the sounds and the jam's rules are the `lemon-jam` crate.
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use lemon_jam::catalog::{self, Chords, Group};
 use lemon_jam::jam::{Audio, Cmd, Event, Link, PPQ as JAM_PPQ};
-use lemon_jam::music::{self, Row};
-use lemon_jam::session::Snap;
+use lemon_jam::music::{self, ChordKind, Row};
+use lemon_jam::session::{ChordPlay, Snap};
 use lemon_jam::styles::STYLES;
 use winit::keyboard::KeyCode;
 
@@ -49,6 +51,10 @@ pub enum JamAct {
     Bars(i8),
     Metronome,
     Breath,
+    /// The current layer's letter rows play chords too (the ` key).
+    ChordKeys,
+    /// The current layer's drone on or off (the \ key).
+    Drone,
     Slider(Slider),
     /// A key of the keyboard picture, played while the mouse holds it.
     Key(Row, u8),
@@ -74,6 +80,9 @@ pub enum Menu {
     Tuning,
     Snap,
     Repeat,
+    /// The current layer's chords, and how its chord keys play them.
+    Chord,
+    Play,
 }
 
 /// A slider: dragged along, or a notch of the wheel.
@@ -122,6 +131,9 @@ pub enum JCmd {
     Tuning(u8),
     Snap(u8),
     Repeat(u8),
+    /// A place in `ChordKind::ALL`, and in `ChordPlay::ALL`.
+    Chord(u8),
+    Play(u8),
 }
 
 /// How often a held key can repeat in a beat (0: it doesn't).
@@ -296,13 +308,14 @@ pub fn group_hint(g: Group) -> &'static str {
         Group::Keys => "pianos, electric pianos, organs, harpsichord and clavinet",
         Group::Guitars => "acoustic and electric guitars (clean, crunch, metal, fuzz, ambient...), ukulele, mandolin and banjo",
         Group::Bass => "bass guitars and synth basses",
-        Group::Strings => "violin, cello, double bass, string sections and harp",
-        Group::Winds => "flutes, recorder, pan flute, clarinet, oboe, saxophones, harmonica, ocarina and tin whistle. They breathe",
-        Group::Brass => "trumpets, trombone, French horn, tuba and brass sections",
+        Group::Strings => "violin, viola, cello, double bass, string sections (also trembling and low) and harp",
+        Group::Winds => "flutes, piccolo, recorder, pan flute, clarinets, oboe, bassoon, saxophones, harmonica, ocarina and tin whistles. They breathe",
+        Group::Brass => "trumpets, trombone, French horns, tuba and brass sections",
         Group::Synths => "synth leads, pads, keys and plucks",
         Group::Mallets => "marimba, xylophone, vibraphone, bells, music box, kalimba, steel pan, handpan and more",
-        Group::World => "sitar, santoor, koto, shamisen, oud, harmonium, accordion, bansuri, shakuhachi, duduk, shehnai and erhu",
-        Group::Voices => "choirs and solo voices",
+        Group::World => "sitar, santoor, tanpura, koto, guzheng, shamisen, oud, kora, harmonium, accordion, bamboo and cane flutes (bansuri, dizi, xiao, shakuhachi, ney, quena...), bagpipes, duduk, shehnai, erhu and didgeridoo",
+        Group::Voices => "choirs (epic, boys, dark, whispered, gospel...), solo voices (soprano, tenor, bass, breathy, throat singing) and synth voices",
+        Group::Cinematic => "metal hits and chains, trailer hits, risers and booms, struck and bowed metal, braams and tension, for film music",
     }
 }
 
@@ -310,7 +323,26 @@ pub fn group_hint(g: Group) -> &'static str {
 pub fn group_short(g: Group) -> &'static str {
     match g {
         Group::Mallets => "Mallets",
+        Group::Cinematic => "Film",
         g => g.name(),
+    }
+}
+
+/// Why an instrument plays no chords, for a tooltip and the status line.
+pub fn no_chords(p: &catalog::Preset) -> String {
+    if p.is_drums() {
+        format!("{}: each key plays a sound of its own, so no chords", p.instrument)
+    } else {
+        format!("{}: one note at a time, so no chords (the number row plays each chord's root)", p.instrument)
+    }
+}
+
+/// Why an instrument can't drone.
+pub fn no_drone(p: &catalog::Preset) -> String {
+    if p.is_drums() {
+        format!("{}: each key plays a sound of its own, so no drone", p.instrument)
+    } else {
+        format!("{}: one note at a time, so no drone under it", p.instrument)
     }
 }
 
@@ -497,9 +529,10 @@ impl App {
     }
 
     /// A key of the computer keyboard while the window is in front: the letter, number and punctuation keys play (with
-    /// Shift: harder), Space plays or stops the loop, Enter records, Up and Down change the octave, Left and Right the
-    /// preset, Tab the layer (Shift+Tab back), Backspace takes back the last take and Esc stops everything. A key it took
-    /// goes up wherever the focus went meanwhile. Returns whether it took the key.
+    /// Shift: harder), ` turns the chord keys on and off and \ the drone, Space plays or stops the loop, Enter records,
+    /// Up and Down change the octave, Left and Right the preset, Tab the layer (Shift+Tab back), Backspace takes back the
+    /// last take and Esc stops everything. A key it took goes up wherever the focus went meanwhile. Returns whether it
+    /// took the key.
     pub(crate) fn jam_key(&mut self, code: KeyCode, pressed: bool, ctrl: bool, alt: bool) -> bool {
         if !pressed {
             let jam = &mut self.state.jam;
@@ -530,6 +563,8 @@ impl App {
             KeyCode::ArrowRight => self.jam_step_preset(1),
             KeyCode::Tab => self.jam_step_layer(if self.shift { -1 } else { 1 }),
             KeyCode::Backspace => self.jam_act(JamAct::Undo),
+            KeyCode::Backquote => self.jam_act(JamAct::ChordKeys),
+            KeyCode::Backslash => self.jam_act(JamAct::Drone),
             KeyCode::Escape => self.jam_stop_all(),
             _ => {
                 let Some((row, i)) = key_place(code) else { return false };
@@ -631,6 +666,8 @@ impl App {
             JamAct::Style(i) => self.jam_style(usize::from(i)),
             JamAct::Root(r) => {
                 self.state.jam.session.root = r % 12;
+                let cmds = self.state.jam.session.redrone(now);
+                self.jam_send(cmds);
                 self.state.message = Some(format!("Key: {} {}", music::NOTE_NAMES[usize::from(r % 12)], self.state.jam.session.scale.name));
             }
             JamAct::Menu(m) => {
@@ -645,6 +682,8 @@ impl App {
                 }
                 l.octave = (l.octave + d).clamp(1, 8);
                 let o = l.octave;
+                let cmds = self.state.jam.session.redrone(now);
+                self.jam_send(cmds);
                 self.state.message = Some(format!("Octave {o}: the home row starts on {}", music::key_name(self.state.jam.session.place(self.state.jam.session.current).base().clamp(0, 127) as u8)));
             }
             JamAct::Tempo(d) => {
@@ -669,6 +708,34 @@ impl App {
                 let cmds = jam.session.rebreathe();
                 self.jam_send(cmds);
                 self.jam_macros_all();
+            }
+            JamAct::ChordKeys => {
+                let l = self.state.jam.session.layer_mut();
+                if !l.plays_chords() {
+                    self.state.message = Some(no_chords(l.preset()));
+                    return;
+                }
+                l.chord_keys = !l.chord_keys;
+                self.state.message = Some(if l.chord_keys {
+                    format!("Chords on every key: each letter key plays a chord of the key ({}). Try A, G, H, F; ` turns them off", l.chord.name().to_lowercase())
+                } else {
+                    "Chords off: the letter keys play single notes again, the number row chords".into()
+                });
+            }
+            JamAct::Drone => {
+                let ses = &mut self.state.jam.session;
+                if !ses.layer().can_drone() {
+                    self.state.message = Some(no_drone(ses.layer().preset()));
+                    return;
+                }
+                let cmds = ses.toggle_drone(now);
+                let root = music::NOTE_NAMES[usize::from(ses.root % 12)];
+                self.state.message = Some(if ses.layer().drone {
+                    format!("Drone on: a low {root}, the key's root, sounds under what you play (\\ stops it)")
+                } else {
+                    "Drone off".into()
+                });
+                self.jam_send(cmds);
             }
             JamAct::Slider(sl) => {
                 // Sets the value under the mouse and follows the drag.
@@ -696,6 +763,9 @@ impl App {
                     let slot = jam.session.layer().slot;
                     jam.session.take_begins(slot);
                     let counting = !jam.playing();
+                    // After a count-in the take starts at the loop's start.
+                    let tick = if counting { 0.0 } else { jam.link.as_ref().map_or(0.0, |l| l.tick()) };
+                    jam.session.record_drone(slot, tick);
                     self.jam_send(vec![Cmd::Record(Some(slot))]);
                     if counting {
                         self.state.message = Some("Count-in: a bar of clicks, then play".into());
@@ -879,7 +949,8 @@ impl App {
         }
     }
 
-    /// The window's menus: the scale (by family, in columns), the guitar tuning, the snap and the repeat of held keys.
+    /// The window's menus: the scale (by family, in columns), the guitar tuning, the snap, the repeat of held keys, and
+    /// the chords and how they play.
     fn jam_menu(&self, m: Menu) -> Vec<PItem> {
         let s = &self.state.jam.session;
         match m {
@@ -904,7 +975,7 @@ impl App {
                 music::TUNINGS
                     .iter()
                     .enumerate()
-                    .map(|(k, t)| PItem::new(t.name, PCmd::Jam(JCmd::Tuning(k as u8))).mark(Mark::Radio(t.id == cur)).tip("The strings' notes: the number row's chords are voiced on them"))
+                    .map(|(k, t)| PItem::new(t.name, PCmd::Jam(JCmd::Tuning(k as u8))).mark(Mark::Radio(t.id == cur)).tip("The strings' notes: the chords are voiced on them"))
                     .collect()
             }
             Menu::Snap => Snap::ALL
@@ -921,6 +992,16 @@ impl App {
                     let tip = if n == 0 { "A held key plays once".to_string() } else { format!("A held key plays {n} times a beat, for drum rolls and tremolo") };
                     PItem::new(repeat_text(n), PCmd::Jam(JCmd::Repeat(n))).mark(Mark::Radio(s.layer().roll == n)).tip(tip)
                 })
+                .collect(),
+            Menu::Chord => ChordKind::ALL
+                .iter()
+                .enumerate()
+                .map(|(k, &c)| PItem::new(c.name(), PCmd::Jam(JCmd::Chord(k as u8))).mark(Mark::Radio(s.layer().chord == c)).tip(format!("{}: {}", c.name(), c.hint())))
+                .collect(),
+            Menu::Play => ChordPlay::ALL
+                .iter()
+                .enumerate()
+                .map(|(k, &p)| PItem::new(p.name(), PCmd::Jam(JCmd::Play(k as u8))).mark(Mark::Radio(s.layer().play == p)).tip(format!("{}: {}", p.name(), p.hint())))
                 .collect(),
         }
     }
@@ -946,6 +1027,20 @@ impl App {
                 }
             }
             JCmd::Repeat(n) => jam.session.layer_mut().roll = n,
+            JCmd::Chord(k) => {
+                if let Some(&c) = ChordKind::ALL.get(usize::from(k)) {
+                    let l = jam.session.layer_mut();
+                    l.chord = c;
+                    let where_ = if l.chord_keys { "" } else { " The number row plays them; ` puts them on every key" };
+                    self.state.message = Some(format!("Chords: {} \u{2013} {}.{where_}", c.name(), c.hint()));
+                }
+            }
+            JCmd::Play(k) => {
+                if let Some(&p) = ChordPlay::ALL.get(usize::from(k)) {
+                    jam.session.layer_mut().play = p;
+                    self.state.message = Some(format!("How chords play: {} \u{2013} {}", p.name(), p.hint()));
+                }
+            }
         }
         self.damage_win(Win::Jam);
     }
@@ -1127,8 +1222,9 @@ mod tests {
         }
     }
 
-    /// The Jam window with a band in it and notes in its layers, then its Styles tab, in both skins, for looking at:
-    /// `OS_JAM_SHOT=<folder>` writes `jam_<skin>.png` and `jam_<skin>_styles.png` there.
+    /// The Jam window with a band in it and notes in its layers, then its Styles tab, then chords on every key with the
+    /// drone and the film sounds, in both skins, for looking at: `OS_JAM_SHOT=<folder>` writes `jam_<skin>.png`,
+    /// `jam_<skin>_styles.png` and `jam_<skin>_chords.png` there.
     #[test]
     fn jam_shot() {
         let Some(out) = std::env::var_os("OS_JAM_SHOT") else { return };
@@ -1156,6 +1252,17 @@ mod tests {
             app.invalidate();
             app.paint(&mut c, None);
             c.pixmap.save_png(out.join(format!("jam_{}_styles.png", design.name()))).unwrap();
+            app.jam_key(KeyCode::KeyF, false, false, false);
+            app.state.jam.styles = false;
+            app.jam_act(JamAct::Layer(2));
+            app.jam_act(JamAct::ChordKeys);
+            app.jam_act(JamAct::Drone);
+            app.jam_act(JamAct::Group(Group::ALL.iter().position(|&g| g == Group::Cinematic).unwrap() as u8));
+            app.jam_key(KeyCode::KeyH, true, false, false);
+            app.invalidate();
+            app.paint(&mut c, None);
+            c.pixmap.save_png(out.join(format!("jam_{}_chords.png", design.name()))).unwrap();
+            app.jam_key(KeyCode::KeyH, false, false, false);
             app.close_jam();
         }
     }
@@ -1302,5 +1409,85 @@ mod tests {
         app.key(&winit::keyboard::Key::Character("j".into()), false, true);
         assert!(!app.state.shown(Win::Jam));
         assert!(app.state.jam.link.is_none());
+    }
+
+    /// A key of the computer keyboard pressed and let go while the window is in front.
+    fn tap(app: &mut App, code: KeyCode) {
+        assert!(app.jam_key(code, true, false, false), "{code:?} is taken");
+        app.jam_key(code, false, false, false);
+    }
+
+    /// The chord keys (` and their button) put a chord of the key on every letter key, as the chord menus say; bagpipes
+    /// drone from the first key, the drone follows the key and \ stops it; instruments that can't say why.
+    #[test]
+    fn chord_keys_and_the_drone() {
+        let Ok(mut c) = Canvas::new(1920, 1080, 1.0) else { return };
+        let mut app = App::new(None);
+        app.state.project = test_project();
+        app.toggle_jam();
+        app.paint(&mut c, None);
+        let tip = hint(&app, &Action::Jam(JamAct::ChordKeys));
+        assert!(tip.contains("press `") && tip.contains("A, G, H, F"), "{tip}");
+        assert!(hint(&app, &Action::Jam(JamAct::Drone)).contains("press \\"));
+        assert!(hint(&app, &Action::Jam(JamAct::Menu(Menu::Chord))).starts_with("Chords: Triads"));
+        assert!(hint(&app, &Action::Jam(JamAct::Menu(Menu::Play))).starts_with("How chords play: Together"));
+
+        // ` and the home row plays C major's chords: A is C, G is G, H is A minor.
+        tap(&mut app, KeyCode::Backquote);
+        let ses = &app.state.jam.session;
+        assert!(ses.layer().chord_keys);
+        assert_eq!([ses.label(0, Row::Home, 0), ses.label(0, Row::Home, 4), ses.label(0, Row::Home, 5)], ["C", "G", "Am"]);
+        app.paint(&mut c, None);
+        let a = hint(&app, &Action::Jam(JamAct::Key(Row::Home, 0)));
+        assert!(a.starts_with("C chord (") && a.contains("the key's own chord") && a.contains("press A"), "{a}");
+        // Sevenths, as arpeggios: a key held plays its chord.
+        app.jam_command(JCmd::Chord(1));
+        app.jam_command(JCmd::Play(3));
+        let ses = &app.state.jam.session;
+        assert_eq!((ses.label(0, Row::Home, 0).as_str(), ses.layer().play), ("Cmaj7", ChordPlay::Arp16));
+        assert!(app.jam_key(KeyCode::KeyS, true, false, false));
+        assert_eq!(app.state.jam.session.held_keys().collect::<Vec<_>>(), vec![(Row::Home, 1)]);
+        app.jam_key(KeyCode::KeyS, false, false, false);
+        assert_eq!(app.state.jam.session.held_keys().count(), 0);
+        // ` again: single notes.
+        tap(&mut app, KeyCode::Backquote);
+        assert_eq!(app.state.jam.session.keys_of(0, Row::Home, 0), vec![60]);
+
+        // Bagpipes drone from the first key, low on the key's root, and go on after it.
+        app.jam_act(JamAct::Preset(catalog::find("bagpipes-highland").unwrap() as u16));
+        assert!(app.state.jam.session.layer().drone && !app.state.jam.session.droning(0));
+        tap(&mut app, KeyCode::KeyA);
+        assert!(app.state.jam.session.droning(0), "the drone goes on after the key");
+        assert!(app.state.jam.session.drone_keys(0).iter().all(|k| k % 12 == 0));
+        // It follows the key; \ stops it.
+        click(&mut app, &Action::Jam(JamAct::Root(2)));
+        app.paint(&mut c, None);
+        assert!(hint(&app, &Action::Jam(JamAct::Drone)).starts_with("Drone on: a low D"), "{}", hint(&app, &Action::Jam(JamAct::Drone)));
+        tap(&mut app, KeyCode::Backslash);
+        assert!(!app.state.jam.session.droning(0) && !app.state.jam.session.layer().drone);
+        // The chanter plays one note at a time: no chords, and the chord controls say why.
+        app.paint(&mut c, None);
+        assert!(app.hits.iter().any(|h| h.hint.starts_with("Bagpipes: one note at a time, so no chords")));
+        tap(&mut app, KeyCode::Backquote);
+        assert!(!app.state.jam.session.layer().chord_keys);
+        // A flute can't drone either; drums neither play chords nor drone.
+        app.jam_act(JamAct::Preset(catalog::find("flute").unwrap() as u16));
+        app.paint(&mut c, None);
+        assert!(app.hits.iter().any(|h| h.hint.starts_with("Flute: one note at a time, so no drone")));
+        app.jam_act(JamAct::Preset(catalog::find("kit-rock").unwrap() as u16));
+        app.paint(&mut c, None);
+        assert!(app.hits.iter().any(|h| h.hint.starts_with("Drum kit: each key plays a sound of its own, so no chords")));
+        tap(&mut app, KeyCode::Backslash);
+        assert!(!app.state.jam.session.droning(0));
+    }
+
+    /// Every family's name fits its button.
+    #[test]
+    fn family_names_fit_their_buttons() {
+        let Ok(mut c) = Canvas::new(64, 64, 1.0) else { return };
+        for g in Group::ALL {
+            let w = c.text_width(os_ui::Font::new(13), group_short(g));
+            assert!(w <= 54.0, "{g:?}: {} is {w} wide", group_short(g));
+        }
     }
 }

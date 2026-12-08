@@ -39,10 +39,12 @@ pub struct Note {
 
 /// What the window tells the sound.
 pub enum Cmd {
-    /// A key of a layer goes down (`at` when it was pressed; `after` seconds later: a strum's later strings). `roll`:
-    /// held, it repeats this many times a beat.
-    On { layer: u8, key: u8, vel: f32, at: Instant, after: f32, roll: u8 },
+    /// A key of a layer goes down (`at` when it was pressed; `after` seconds later: a strum's later strings, an
+    /// arpeggio's later notes). `roll`: held, it repeats this many times a beat (0: it does not).
+    On { layer: u8, key: u8, vel: f32, at: Instant, after: f32, roll: f32 },
     Off { layer: u8, key: u8, at: Instant, after: f32 },
+    /// A key goes up now, and what of it was still to come does not come (an arpeggio let go).
+    Cut { layer: u8, key: u8, at: Instant },
     /// A layer's instrument (`None`: the layer is gone). The one it replaces comes back to be freed.
     Synth { layer: u8, synth: Option<Box<Synth>> },
     /// What a layer recorded, sorted by start. The list it replaces comes back to be freed.
@@ -179,7 +181,7 @@ struct Pending {
     key: u8,
     vel: f32,
     on: bool,
-    roll: u8,
+    roll: f32,
 }
 
 /// A held key that repeats.
@@ -199,6 +201,9 @@ struct Lane {
     heard: bool,
     /// Keys the loop holds down, and the tick each goes up at.
     held: Vec<(u8, f64)>,
+    /// Keys the player holds down. The loop does not strike or let go of a key the player holds, and the player
+    /// letting go of a key the loop holds leaves it to the loop: a drone or a held note goes on under the other.
+    live: [bool; 128],
     rolls: Vec<Roll>,
     l: Vec<f32>,
     r: Vec<f32>,
@@ -212,20 +217,28 @@ impl Lane {
             gain: 1.0,
             heard: true,
             held: Vec::with_capacity(128),
+            live: [false; 128],
             rolls: Vec::with_capacity(16),
             l: vec![0.0; STEP],
             r: vec![0.0; STEP],
         }
     }
 
-    /// Lets go of every key the loop holds.
+    /// Lets go of every key the loop holds (those the player holds go on).
     fn release_held(&mut self) {
         if let Some(s) = self.synth.as_deref_mut() {
             for &(k, _) in &self.held {
-                s.note_off(k);
+                if !self.live[usize::from(k & 127)] {
+                    s.note_off(k);
+                }
             }
         }
         self.held.clear();
+    }
+
+    /// The loop holds `key` down now.
+    fn holds(&self, key: u8) -> bool {
+        self.held.iter().any(|h| h.0 == key)
     }
 }
 
@@ -353,7 +366,12 @@ impl Audio {
                 // Never before its own note (a strum let go before its last strings sounded).
                 let on = self.pending.iter().filter(|p| p.on && p.layer == layer && p.key == key).map(|p| p.due).max();
                 let due = self.due(at, after).max(on.map_or(0, |d| d + STEP as u64));
-                self.queue(Pending { due, layer, key, vel: 0.0, on: false, roll: 0 });
+                self.queue(Pending { due, layer, key, vel: 0.0, on: false, roll: 0.0 });
+            }
+            Cmd::Cut { layer, key, at } => {
+                self.pending.retain(|p| !(p.on && p.layer == layer && p.key == key));
+                let due = self.due(at, 0.0);
+                self.queue(Pending { due, layer, key, vel: 0.0, on: false, roll: 0.0 });
             }
             Cmd::Synth { layer, synth } => {
                 let tempo = self.tempo;
@@ -364,6 +382,7 @@ impl Audio {
                     return;
                 };
                 lane.held.clear();
+                lane.live = [false; 128];
                 lane.rolls.clear();
                 let old = std::mem::replace(&mut lane.synth, synth);
                 if let Some(s) = lane.synth.as_deref_mut() {
@@ -388,7 +407,7 @@ impl Audio {
                     if keep(k, &lane.notes) {
                         i += 1;
                     } else {
-                        if let Some(s) = lane.synth.as_deref_mut() {
+                        if let Some(s) = lane.synth.as_deref_mut().filter(|_| !lane.live[usize::from(k & 127)]) {
                             s.note_off(k);
                         }
                         lane.held.swap_remove(i);
@@ -471,6 +490,7 @@ impl Audio {
                 self.pending.clear();
                 for lane in &mut self.lanes {
                     lane.held.clear();
+                    lane.live = [false; 128];
                     lane.rolls.clear();
                     if let Some(s) = lane.synth.as_deref_mut() {
                         s.kill();
@@ -501,26 +521,30 @@ impl Audio {
 
     /// A live key now sounds: played, set rolling or stopped from rolling, and kept if its layer records.
     fn sound(&mut self, p: Pending, offset: usize) {
-        let period = (60.0 / self.tempo / f32::from(p.roll.max(1)) * self.sr).max(1.0) as u64;
+        let period = (60.0 / self.tempo / p.roll.max(0.01) * self.sr).max(1.0) as u64;
         let at = self.samples + offset as u64;
         if let Some(lane) = self.lanes.get_mut(usize::from(p.layer)) {
             lane.rolls.retain(|r| r.key != p.key);
-            if p.on && p.roll > 0 && lane.rolls.len() < lane.rolls.capacity() {
+            if p.on && p.roll > 0.0 && lane.rolls.len() < lane.rolls.capacity() {
                 lane.rolls.push(Roll { key: p.key, vel: p.vel, next: at + period, period });
             }
         }
         self.key(p.layer, p.key, p.vel, p.on, offset);
     }
 
-    /// A key of a layer goes down or up `offset` samples into this step, recorded if the layer records.
+    /// A key of a layer goes down or up `offset` samples into this step (played: up, it goes on if the loop holds it),
+    /// recorded if the layer records.
     fn key(&mut self, layer: u8, key: u8, vel: f32, on: bool, offset: usize) {
         let tick = self.heard_tick(offset);
         let recording = self.rec == Some(layer) && self.playing && tick > -f64::from(PPQ) / 4.0;
         let len = self.loop_ticks();
-        let Some(s) = self.lanes.get_mut(usize::from(layer)).and_then(|l| l.synth.as_deref_mut()) else { return };
+        let Some(lane) = self.lanes.get_mut(usize::from(layer)) else { return };
+        lane.live[usize::from(key & 127)] = on;
+        let looped = lane.holds(key);
+        let Some(s) = lane.synth.as_deref_mut() else { return };
         if on {
             s.note_on(key, vel);
-        } else {
+        } else if !looped {
             s.note_off(key);
         }
         if recording {
@@ -672,11 +696,14 @@ impl Audio {
         let (t0, t1) = (t0.max(0.0), t1);
         for lane in &mut self.lanes {
             let Some(s) = lane.synth.as_deref_mut() else { continue };
-            // Keys held to their end.
+            // Keys held to their end (one the player holds goes on).
             let mut i = 0;
             while i < lane.held.len() {
                 if lane.held[i].1 <= t1 {
-                    s.note_off(lane.held[i].0);
+                    let k = lane.held[i].0;
+                    if !lane.live[usize::from(k & 127)] {
+                        s.note_off(k);
+                    }
                     lane.held.swap_remove(i);
                 } else {
                     i += 1;
@@ -685,10 +712,12 @@ impl Audio {
             if !lane.heard {
                 continue;
             }
-            // Notes starting now (the list is sorted by start).
+            // Notes starting now (the list is sorted by start); a key the player holds is not struck again.
             let from = lane.notes.partition_point(|n| f64::from(n.start) < t0);
             for n in lane.notes[from..].iter().take_while(|n| f64::from(n.start) < t1) {
-                s.note_on(n.key, n.vel);
+                if !lane.live[usize::from(n.key & 127)] {
+                    s.note_on(n.key, n.vel);
+                }
                 if lane.held.len() < lane.held.capacity() {
                     lane.held.push((n.key, f64::from(n.start + n.len.max(1))));
                 }
@@ -752,7 +781,7 @@ mod tests {
         let link = Link::new();
         let mut a = Audio::new(link.clone(), 48_000.0);
         link.send(Cmd::Synth { layer: 0, synth: Some(synth("piano-grand")) }).ok();
-        link.send(Cmd::On { layer: 0, key: 60, vel: 0.8, at: Instant::now(), after: 0.0, roll: 0 }).ok();
+        link.send(Cmd::On { layer: 0, key: 60, vel: 0.8, at: Instant::now(), after: 0.0, roll: 0.0 }).ok();
         assert!(run(&mut a, 0.2) > 0.01);
     }
 
@@ -781,7 +810,7 @@ mod tests {
         // The count-in is a bar: two seconds at 120.
         run(&mut a, 2.2);
         assert!(!link.counting() && link.tick() > 0.0);
-        link.send(Cmd::On { layer: 1, key: 40, vel: 0.8, at: Instant::now(), after: 0.0, roll: 0 }).ok();
+        link.send(Cmd::On { layer: 1, key: 40, vel: 0.8, at: Instant::now(), after: 0.0, roll: 0.0 }).ok();
         run(&mut a, 0.5);
         link.send(Cmd::Off { layer: 1, key: 40, at: Instant::now(), after: 0.0 }).ok();
         run(&mut a, 0.1);
@@ -821,12 +850,56 @@ mod tests {
         link.send(Cmd::Record(Some(0))).ok();
         run(&mut a, 2.05);
         // Four a beat at 120 bpm: eight a second.
-        link.send(Cmd::On { layer: 0, key: 38, vel: 0.8, at: Instant::now(), after: 0.0, roll: 4 }).ok();
+        link.send(Cmd::On { layer: 0, key: 38, vel: 0.8, at: Instant::now(), after: 0.0, roll: 4.0 }).ok();
         run(&mut a, 0.5);
         link.send(Cmd::Off { layer: 0, key: 38, at: Instant::now(), after: 0.0 }).ok();
         run(&mut a, 0.05);
         let ons = events(&link).iter().filter(|e| e.2).count();
         assert!((4..=6).contains(&ons), "{ons}");
+    }
+
+    #[test]
+    fn the_loop_and_the_player_hold_a_key_together() {
+        // The loop holds C for a second; the player plays C over it and lets go early: the loop's C goes on. Then the
+        // player holds C past the end of a short loop note: the player's C goes on.
+        let link = Link::new();
+        let mut a = Audio::new(link.clone(), 48_000.0);
+        link.send(Cmd::Tempo(120.0)).ok();
+        link.send(Cmd::Synth { layer: 0, synth: Some(synth("organ-soft")) }).ok();
+        link.send(Cmd::Notes { layer: 0, notes: Box::new(vec![Note { start: 0, len: 192, key: 60, vel: 0.8 }]) }).ok();
+        link.send(Cmd::Play(true)).ok();
+        run(&mut a, 0.1);
+        link.send(Cmd::On { layer: 0, key: 60, vel: 0.8, at: Instant::now(), after: 0.0, roll: 0.0 }).ok();
+        run(&mut a, 0.1);
+        link.send(Cmd::Off { layer: 0, key: 60, at: Instant::now(), after: 0.0 }).ok();
+        run(&mut a, 0.3);
+        assert!(run(&mut a, 0.1) > 0.02, "the loop's note still sounds");
+        link.send(Cmd::Play(false)).ok();
+        link.send(Cmd::Notes { layer: 0, notes: Box::new(vec![Note { start: 0, len: 24, key: 60, vel: 0.8 }]) }).ok();
+        run(&mut a, 0.5);
+        link.send(Cmd::Play(true)).ok();
+        link.send(Cmd::On { layer: 0, key: 60, vel: 0.8, at: Instant::now(), after: 0.0, roll: 0.0 }).ok();
+        run(&mut a, 0.6);
+        assert!(run(&mut a, 0.1) > 0.02, "the player's note still sounds after the loop's has ended");
+    }
+
+    #[test]
+    fn cut_drops_what_was_still_to_come() {
+        let link = Link::new();
+        let mut a = Audio::new(link.clone(), 48_000.0);
+        link.send(Cmd::Tempo(120.0)).ok();
+        link.send(Cmd::Synth { layer: 0, synth: Some(synth("piano-grand")) }).ok();
+        link.send(Cmd::Record(Some(0))).ok();
+        run(&mut a, 2.05);
+        let now = Instant::now();
+        link.send(Cmd::On { layer: 0, key: 60, vel: 0.8, at: now, after: 0.0, roll: 1.0 }).ok();
+        link.send(Cmd::On { layer: 0, key: 64, vel: 0.8, at: now, after: 0.25, roll: 1.0 }).ok();
+        run(&mut a, 0.1);
+        link.send(Cmd::Cut { layer: 0, key: 60, at: Instant::now() }).ok();
+        link.send(Cmd::Cut { layer: 0, key: 64, at: Instant::now() }).ok();
+        run(&mut a, 1.0);
+        let ev = events(&link);
+        assert_eq!(ev.iter().filter(|e| e.2).map(|e| e.0).collect::<Vec<_>>(), vec![60], "{ev:?}");
     }
 
     #[test]

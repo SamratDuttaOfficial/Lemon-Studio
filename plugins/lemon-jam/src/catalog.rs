@@ -32,10 +32,12 @@ pub enum Group {
     Mallets,
     World,
     Voices,
+    /// Film sounds: metal and chains, trailer hits and risers, struck and bowed metal, braams and tension.
+    Cinematic,
 }
 
 impl Group {
-    pub const ALL: [Group; 11] = [
+    pub const ALL: [Group; 12] = [
         Group::Drums,
         Group::Keys,
         Group::Guitars,
@@ -47,6 +49,7 @@ impl Group {
         Group::Mallets,
         Group::World,
         Group::Voices,
+        Group::Cinematic,
     ];
 
     pub fn name(self) -> &'static str {
@@ -62,6 +65,7 @@ impl Group {
             Group::Mallets => "Bells and mallets",
             Group::World => "World",
             Group::Voices => "Voices",
+            Group::Cinematic => "Cinematic",
         }
     }
 }
@@ -95,11 +99,18 @@ pub struct Preset {
     pub tuning: &'static str,
     /// What it sounds like, in a few words.
     pub hint: &'static str,
+    /// It drones on the key's root under what it plays, from the first key (bagpipes).
+    pub drone: bool,
 }
 
 impl Preset {
+    /// It is a drum kit (whichever family it is listed under).
     pub fn is_drums(&self) -> bool {
-        self.group == Group::Drums
+        self.sound.is_drums()
+    }
+
+    const fn drone(self) -> Preset {
+        Preset { drone: true, ..self }
     }
 
     /// Strums its chords in a tuning.
@@ -125,7 +136,7 @@ const fn p(
     sound: Sound,
     hint: &'static str,
 ) -> Preset {
-    Preset { id, name, instrument, group, sound, octave, chords: Chords::Block, tuning: "standard", hint }
+    Preset { id, name, instrument, group, sound, octave, chords: Chords::Block, tuning: "standard", hint, drone: false }
 }
 
 /// A drum kit (`dsp::drums::KITS`) as a sound.
@@ -1692,7 +1703,7 @@ pub const PRESETS: &[Preset] = &[
     p(
         "bansuri",
         "Bansuri",
-        "Bansuri",
+        "Bamboo flute",
         World,
         5,
         Sound::new(Engine::Formant(Formant { pure: 0.6, bright: 0.22, air: 0.3, air_q: 1.3, chiff: 0.3, ..FLUTE }))
@@ -1708,7 +1719,7 @@ pub const PRESETS: &[Preset] = &[
     p(
         "shakuhachi",
         "Shakuhachi",
-        "Shakuhachi",
+        "Bamboo flute",
         World,
         5,
         Sound::new(Engine::Formant(Formant { pure: 0.45, bright: 0.25, air: 0.5, air_q: 1.1, chiff: 0.6, growl: 0.04, ..FLUTE }))
@@ -1897,6 +1908,790 @@ pub const PRESETS: &[Preset] = &[
             .fx(FX.chorus(0.4, 0.4).verb(0.15, 0.4)),
         "Talk-box and vocoder flavoured voice",
     ),
+    // Added later (a song keeps a preset by its place, so new ones go at the end whatever their family).
+    // Cinematic.
+    p(
+        "fx-metal",
+        "Metal and chains",
+        "Metal and chains",
+        Cinematic,
+        3,
+        kit(14).fx(FX.verb(0.35, 0.8)),
+        "Chains, scrapes, anvils, pipes and clanks for tense film scores",
+    ),
+    p(
+        "fx-metal-hall",
+        "Factory hall",
+        "Metal and chains",
+        Cinematic,
+        3,
+        kit(14).fx(FX.echo(0.12, 0.75, 0.35).verb(0.6, 1.0)),
+        "The same metal in a huge, empty factory",
+    ),
+    p(
+        "fx-trailer",
+        "Trailer hits",
+        "Trailer FX",
+        Cinematic,
+        3,
+        kit(15).fx(FX.verb(0.4, 0.95)),
+        "Impacts, braams, risers, whooshes, sub drops and a heartbeat",
+    ),
+    p(
+        "fx-trailer-tight",
+        "Tight and punchy",
+        "Trailer FX",
+        Cinematic,
+        3,
+        kit(15).fx(FX.amp(Drive::Tape, 0.3, false).verb(0.15, 0.45)),
+        "Trailer sounds, drier and harder",
+    ),
+    p(
+        "metal-plate",
+        "Metal plate",
+        "Struck metal",
+        Cinematic,
+        4,
+        Sound::new(Engine::Modal(Modal { hard: 0.7, click: 0.4, shorten: 0.3, release: 2.5, ..modal(modal::PLATE) })).poly(12).fx(FX.verb(0.4, 0.9)),
+        "A struck steel plate: clanging, in key",
+    ),
+    p(
+        "metal-pipe",
+        "Steel pipe",
+        "Struck metal",
+        Cinematic,
+        4,
+        Sound::new(Engine::Modal(Modal { hard: 0.6, click: 0.3, shorten: 0.3, release: 2.0, ..modal(modal::PIPE) })).poly(12).fx(FX.verb(0.35, 0.85)),
+        "Hollow steel pipes ringing",
+    ),
+    p(
+        "metal-anvil",
+        "Hammered steel",
+        "Struck metal",
+        Cinematic,
+        5,
+        Sound::new(Engine::Modal(Modal { hard: 0.9, click: 0.6, shorten: 0.4, release: 1.5, ..modal(modal::ANVIL) })).poly(12).fx(FX.verb(0.3, 0.8)),
+        "Hammer blows on an anvil",
+    ),
+    p(
+        "metal-bowed",
+        "Bowed cymbal",
+        "Bowed metal",
+        Cinematic,
+        5,
+        Sound::new(Engine::Fm(Fm {
+            ops: [
+                Op::new(1.0, 1.0, env(1.2, 2.0, 0.85, 3.0), 0.2),
+                Op::new(3.17, 0.35, env(1.5, 3.0, 0.6, 3.0), 0.3),
+                Op::new(2.41, 0.5, env(2.0, 2.0, 0.8, 3.0), 0.2),
+                Op::new(5.83, 0.25, env(2.0, 3.0, 0.5, 3.0), 0.3),
+            ],
+            algo: Algo::Pairs,
+            feedback: 0.1,
+            level: 0.8,
+        }))
+        .poly(10)
+        .drift(4.0)
+        .fx(FX.chorus(0.2, 0.15).verb(0.55, 1.0)),
+        "An eerie, singing shimmer of bowed metal",
+    ),
+    p(
+        "metal-saw",
+        "Musical saw",
+        "Bowed metal",
+        Cinematic,
+        5,
+        Sound::new(Engine::Analog(Analog { w1: Wave::Sine, w2: Wave::Triangle, mix2: 0.15, filter: Filter::Lp12, cutoff: 6000.0, res: 0.0, env_amt: 0.0, vel_amt: 0.0, ..SYNTH }))
+            .amp(0.25, 0.3, 0.9, 0.5)
+            .mono(true, 0.15)
+            .vibrato(6.0, 35.0, 0.3)
+            .fx(FX.verb(0.4, 0.8)),
+        "A bowed saw's wavering, ghostly song",
+    )
+    .root(),
+    p(
+        "metal-bowed-vibes",
+        "Bowed vibraphone",
+        "Bowed metal",
+        Cinematic,
+        5,
+        Sound::new(Engine::Fm(Fm {
+            ops: [
+                Op::new(1.0, 1.0, env(0.6, 2.0, 0.9, 2.5), 0.2),
+                Op::new(4.0, 0.15, env(0.8, 2.0, 0.5, 2.5), 0.3),
+                Op::new(2.0, 0.3, env(0.7, 2.0, 0.8, 2.5), 0.2),
+                Op::new(10.0, 0.05, env(1.0, 2.0, 0.3, 2.0), 0.3),
+            ],
+            algo: Algo::Pairs,
+            feedback: 0.0,
+            level: 0.8,
+        }))
+        .poly(10)
+        .fx(FX.verb(0.5, 0.95)),
+        "Pure, glowing tones of a bowed vibraphone bar",
+    ),
+    p(
+        "braam",
+        "Braam",
+        "Braam",
+        Cinematic,
+        3,
+        Sound::new(Engine::Analog(Analog {
+            mix2: 0.6,
+            semi2: 12.0,
+            fine2: 6.0,
+            sub: 0.5,
+            unison: 5,
+            spread: 10.0,
+            stereo: 0.7,
+            cutoff: 250.0,
+            res: 0.25,
+            env_amt: 3.0,
+            fenv: env(0.15, 1.2, 0.35, 1.0),
+            track: 0.3,
+            vel_amt: 0.6,
+            drive: 0.6,
+            ..SYNTH
+        }))
+        .amp(0.02, 1.5, 0.8, 1.2)
+        .fx(FX.amp(Drive::Warm, 0.4, false).eq(4.0, 0.0, 800.0, -2.0).verb(0.5, 1.0)),
+        "The huge brassy blast of film trailers; try Power chords",
+    ),
+    p(
+        "braam-distorted",
+        "Distorted braam",
+        "Braam",
+        Cinematic,
+        3,
+        Sound::new(Engine::Analog(Analog {
+            w2: Wave::Square,
+            mix2: 0.7,
+            semi2: 12.0,
+            fine2: 9.0,
+            sub: 0.6,
+            unison: 5,
+            spread: 14.0,
+            stereo: 0.8,
+            cutoff: 300.0,
+            res: 0.35,
+            env_amt: 3.5,
+            fenv: env(0.1, 1.5, 0.4, 1.2),
+            track: 0.3,
+            vel_amt: 0.6,
+            drive: 1.0,
+            ..SYNTH
+        }))
+        .amp(0.02, 1.5, 0.85, 1.2)
+        .fx(FX.amp(Drive::Fuzz, 0.5, false).eq(3.0, 0.0, 800.0, -3.0).verb(0.5, 1.0)),
+        "A braam torn apart by distortion",
+    ),
+    p(
+        "tension-drone",
+        "Tension drone",
+        "Tension",
+        Cinematic,
+        3,
+        Sound::new(Engine::Analog(Analog { fine2: 18.0, cutoff: 400.0, res: 0.35, lfo_rate: 0.12, lfo_cut: 0.8, fenv: env(2.0, 2.0, 0.7, 3.0), ..PAD }))
+            .amp(2.5, 1.0, 1.0, 3.0)
+            .fx(FX.eq(2.0, 0.0, 800.0, -2.0).verb(0.6, 1.0)),
+        "A slow, beating, uneasy drone",
+    ),
+    p(
+        "tension-pulse",
+        "Ticking pulse",
+        "Tension",
+        Cinematic,
+        4,
+        Sound::new(Engine::Analog(Analog { w1: Wave::Square, cutoff: 1800.0, env_amt: 2.0, fenv: env(0.001, 0.06, 0.0, 0.05), ..PLUCK_SYNTH }))
+            .amp(0.001, 0.08, 0.0, 0.05)
+            .fx(FX.echo(0.2, 0.25, 0.3).verb(0.2, 0.5)),
+        "A short, ticking synth note; with Repeat on, a clock-like pulse",
+    ),
+    // Voices.
+    p(
+        "choir-epic",
+        "Epic choir",
+        "Choir",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { bright: 0.55, bloom: 0.4, bloom_time: 0.3, spread: 16.0, stereo: 0.9, ..CHOIR }))
+            .amp(0.2, 0.4, 0.95, 0.8)
+            .poly(12)
+            .vibrato(5.0, 12.0, 0.3)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.eq(2.0, 1.5, 1200.0, 0.0).verb(0.55, 1.0)),
+        "A massive choir for film battles and finales",
+    ),
+    p(
+        "choir-boys",
+        "Boys choir",
+        "Choir",
+        Voices,
+        5,
+        Sound::new(Engine::Formant(Formant { peaks: formant::OO, bright: 0.35, pure: 0.25, direct: 0.2, unison: 4, spread: 8.0, ..CHOIR }))
+            .amp(0.2, 0.4, 0.9, 0.7)
+            .poly(10)
+            .vibrato(5.0, 5.0, 0.5)
+            .drift(4.0)
+            .breathy()
+            .fx(FX.verb(0.5, 0.95)),
+        "Pure, innocent cathedral voices",
+    ),
+    p(
+        "choir-dark",
+        "Dark choir",
+        "Choir",
+        Voices,
+        3,
+        Sound::new(Engine::Formant(Formant { peaks: formant::OH, bright: 0.3, growl: 0.05, spread: 10.0, ..CHOIR }))
+            .amp(0.35, 0.5, 0.9, 0.9)
+            .poly(10)
+            .vibrato(4.5, 8.0, 0.5)
+            .drift(5.0)
+            .breathy()
+            .fx(FX.eq(3.0, 0.0, 800.0, -3.0).verb(0.55, 1.0)),
+        "Low, ominous voices",
+    ),
+    p(
+        "choir-whisper",
+        "Whispering choir",
+        "Choir",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { bright: 0.2, direct: 0.05, air: 0.6, air_hz: 3500.0, air_q: 0.8, unison: 4, spread: 20.0, ..CHOIR }))
+            .amp(0.15, 0.4, 0.9, 0.6)
+            .poly(10)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.5, 0.95)),
+        "Breathy, ghostly whispers",
+    ),
+    p(
+        "choir-gospel",
+        "Gospel choir",
+        "Choir",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { bright: 0.5, spread: 12.0, ..CHOIR }))
+            .amp(0.08, 0.3, 0.9, 0.4)
+            .poly(12)
+            .vibrato(5.5, 18.0, 0.3)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.35, 0.7)),
+        "Warm, soulful voices",
+    ),
+    p(
+        "voice-soprano",
+        "Soprano",
+        "Solo voice",
+        Voices,
+        5,
+        Sound::new(Engine::Formant(Formant { peaks: formant::AH_HIGH, bright: 0.55, direct: 0.15, air: 0.04, ..Formant::new() }))
+            .amp(0.06, 0.3, 0.9, 0.35)
+            .mono(true, 0.05)
+            .vibrato(5.8, 30.0, 0.25)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.4, 0.85)),
+        "A clear, operatic soprano",
+    )
+    .root(),
+    p(
+        "voice-tenor",
+        "Tenor",
+        "Solo voice",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { peaks: formant::AH, bright: 0.5, direct: 0.2, air: 0.04, ..Formant::new() }))
+            .amp(0.06, 0.3, 0.9, 0.3)
+            .mono(true, 0.05)
+            .vibrato(5.5, 24.0, 0.3)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.35, 0.75)),
+        "A ringing male voice",
+    )
+    .root(),
+    p(
+        "voice-bass",
+        "Deep bass voice",
+        "Solo voice",
+        Voices,
+        3,
+        Sound::new(Engine::Formant(Formant { peaks: formant::OH, bright: 0.35, direct: 0.25, growl: 0.03, air: 0.03, ..Formant::new() }))
+            .amp(0.08, 0.3, 0.9, 0.35)
+            .mono(true, 0.06)
+            .vibrato(5.0, 14.0, 0.35)
+            .drift(5.0)
+            .breathy()
+            .fx(FX.verb(0.35, 0.8)),
+        "A low, resonant male voice",
+    )
+    .root(),
+    p(
+        "voice-breathy",
+        "Breathy singer",
+        "Solo voice",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { peaks: formant::OO, bright: 0.3, direct: 0.2, air: 0.25, air_hz: 3000.0, ..Formant::new() }))
+            .amp(0.06, 0.3, 0.85, 0.35)
+            .mono(true, 0.08)
+            .vibrato(5.0, 10.0, 0.5)
+            .drift(8.0)
+            .breathy()
+            .fx(FX.chorus(0.15, 0.3).verb(0.4, 0.8)),
+        "A soft, close, intimate voice",
+    )
+    .root(),
+    p(
+        "voice-throat",
+        "Throat singing",
+        "Solo voice",
+        Voices,
+        3,
+        Sound::new(Engine::Formant(Formant {
+            peaks: [(250.0, 1.0, 6.0), (1800.0, 1.0, 30.0), (2600.0, 0.3, 10.0), (0.0, 0.0, 1.0)],
+            bright: 0.7,
+            direct: 0.1,
+            growl: 0.15,
+            air: 0.02,
+            ..Formant::new()
+        }))
+        .amp(0.15, 0.3, 0.95, 0.4)
+        .mono(true, 0.1)
+        .drift(3.0)
+        .breathy()
+        .fx(FX.verb(0.35, 0.8)),
+        "A deep drone with a whistling overtone above it",
+    )
+    .root(),
+    p(
+        "voice-digital-choir",
+        "Digital choir",
+        "Synth voices",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { src: Wave::Square, peaks: formant::AH, bright: 0.6, direct: 0.1, unison: 4, spread: 10.0, stereo: 0.8, ..Formant::new() }))
+            .amp(0.1, 0.4, 0.9, 0.6)
+            .poly(10)
+            .fx(FX.chorus(0.4, 0.3).verb(0.4, 0.85)),
+        "Glassy, sampled 80s choir",
+    ),
+    p(
+        "voice-vocoder",
+        "Vocoder",
+        "Synth voices",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { peaks: formant::EE, bright: 0.85, direct: 0.05, unison: 2, spread: 6.0, stereo: 0.5, ..Formant::new() }))
+            .amp(0.01, 0.2, 0.9, 0.15)
+            .poly(8)
+            .fx(FX.chorus(0.3, 0.6).phaser(0.2, 0.2).verb(0.2, 0.5)),
+        "Robotic, talking synth chords",
+    ),
+    p(
+        "voice-choir-pad",
+        "Choir pad",
+        "Synth voices",
+        Voices,
+        4,
+        Sound::new(Engine::Formant(Formant { peaks: formant::OO, bright: 0.35, spread: 18.0, stereo: 1.0, air: 0.08, ..CHOIR }))
+            .amp(1.0, 1.0, 1.0, 2.0)
+            .poly(12)
+            .fx(FX.chorus(0.3, 0.2).verb(0.6, 1.0)),
+        "Slow, endless voices for ambient beds",
+    ),
+    // World.
+    p(
+        "flute-dizi",
+        "Dizi",
+        "Bamboo flute",
+        World,
+        6,
+        Sound::new(Engine::Formant(Formant {
+            pure: 0.45,
+            bright: 0.45,
+            peaks: [(2600.0, 0.4, 6.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)],
+            direct: 0.8,
+            air: 0.22,
+            chiff: 0.45,
+            growl: 0.06,
+            ..FLUTE
+        }))
+        .amp(0.03, 0.2, 0.9, 0.12)
+        .mono(true, 0.06)
+        .vibrato(5.5, 20.0, 0.3)
+        .drift(6.0)
+        .breathy()
+        .fx(FX.verb(0.3, 0.6)),
+        "Bright Chinese flute with a buzzing membrane",
+    )
+    .root(),
+    p(
+        "flute-xiao",
+        "Xiao",
+        "Bamboo flute",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { pure: 0.7, bright: 0.15, air: 0.35, air_q: 1.2, chiff: 0.35, ..FLUTE }))
+            .amp(0.1, 0.3, 0.85, 0.3)
+            .mono(true, 0.08)
+            .vibrato(4.5, 12.0, 0.5)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.4, 0.8)),
+        "Soft, dark Chinese end-blown flute",
+    )
+    .root(),
+    p(
+        "flute-quena",
+        "Quena",
+        "Bamboo flute",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { pure: 0.5, bright: 0.35, air: 0.3, air_q: 1.3, chiff: 0.6, ..FLUTE }))
+            .amp(0.03, 0.2, 0.9, 0.15)
+            .mono(true, 0.05)
+            .vibrato(5.5, 18.0, 0.35)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.3, 0.7)),
+        "Breathy notched flute of the Andes",
+    )
+    .root(),
+    p(
+        "flute-ney",
+        "Ney",
+        "Bamboo flute",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { pure: 0.4, bright: 0.2, air: 0.6, air_q: 0.9, chiff: 0.5, growl: 0.03, ..FLUTE }))
+            .amp(0.12, 0.3, 0.85, 0.3)
+            .mono(true, 0.1)
+            .vibrato(4.8, 16.0, 0.6)
+            .drift(8.0)
+            .breathy()
+            .fx(FX.verb(0.4, 0.85)),
+        "Very breathy reed flute of Persia and Turkey",
+    )
+    .root(),
+    p(
+        "flute-bansuri-bass",
+        "Bass bansuri",
+        "Bamboo flute",
+        World,
+        4,
+        Sound::new(Engine::Formant(Formant { pure: 0.65, bright: 0.18, air: 0.35, air_q: 1.2, chiff: 0.3, ..FLUTE }))
+            .amp(0.1, 0.3, 0.9, 0.3)
+            .mono(true, 0.1)
+            .vibrato(4.3, 14.0, 0.6)
+            .drift(6.0)
+            .breathy()
+            .fx(FX.verb(0.35, 0.75)),
+        "Deep, meditative bamboo flute",
+    )
+    .root(),
+    p(
+        "flute-native",
+        "Native flute",
+        "Bamboo flute",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { pure: 0.55, bright: 0.25, air: 0.25, chiff: 0.4, growl: 0.02, ..FLUTE }))
+            .amp(0.08, 0.3, 0.85, 0.25)
+            .mono(true, 0.08)
+            .vibrato(5.0, 14.0, 0.45)
+            .drift(7.0)
+            .breathy()
+            .fx(FX.echo(0.12, 0.75, 0.3).verb(0.4, 0.85)),
+        "Warm, haunting flute in the Native American style",
+    )
+    .root(),
+    p(
+        "bagpipes-highland",
+        "Highland pipes",
+        "Bagpipes",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { bright: 0.8, peaks: formant::NASAL, direct: 0.35, air: 0.02, reed2: 4.0, ..Formant::new() }))
+            .amp(0.02, 0.1, 1.0, 0.08)
+            .poly(6)
+            .drift(2.0)
+            .fx(FX.eq(0.0, 3.0, 1500.0, 2.0).verb(0.35, 0.8)),
+        "Loud Scottish bagpipes over their drones",
+    )
+    .root()
+    .drone(),
+    p(
+        "bagpipes-uilleann",
+        "Uilleann pipes",
+        "Bagpipes",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { bright: 0.55, peaks: formant::REED, direct: 0.45, air: 0.05, reed2: 3.0, ..Formant::new() }))
+            .amp(0.02, 0.15, 0.95, 0.1)
+            .poly(6)
+            .vibrato(5.0, 6.0, 0.6)
+            .drift(3.0)
+            .fx(FX.verb(0.3, 0.7)),
+        "Sweet, soft Irish pipes over their drones",
+    )
+    .root()
+    .drone(),
+    p(
+        "bagpipes-gaita",
+        "Gaita",
+        "Bagpipes",
+        World,
+        5,
+        Sound::new(Engine::Formant(Formant { bright: 0.7, peaks: formant::NASAL, direct: 0.5, air: 0.03, reed2: 6.0, ..Formant::new() }))
+            .amp(0.02, 0.1, 1.0, 0.08)
+            .poly(6)
+            .drift(3.0)
+            .fx(FX.verb(0.3, 0.7)),
+        "The Galician bagpipe of northern Spain",
+    )
+    .root()
+    .drone(),
+    p(
+        "tanpura",
+        "Tanpura",
+        "Tanpura",
+        World,
+        3,
+        plucked(Pluck { bright: 0.6, decay: 9.0, damp: 0.2, pick: 0.2, buzz: 0.8, body: pluck::SITAR_BODY, body_mix: 0.5, release: 6.0, ..Pluck::new() })
+            .poly(12)
+            .fx(FX.verb(0.35, 0.8)),
+        "Buzzing Indian drone lute; its strings ring on",
+    ),
+    p(
+        "didgeridoo",
+        "Didgeridoo",
+        "Didgeridoo",
+        World,
+        3,
+        Sound::new(Engine::Formant(Formant {
+            peaks: [(200.0, 1.0, 4.0), (1100.0, 0.6, 6.0), (2200.0, 0.3, 6.0), (0.0, 0.0, 1.0)],
+            bright: 0.4,
+            direct: 0.2,
+            growl: 0.12,
+            air: 0.05,
+            air_hz: 800.0,
+            ..Formant::new()
+        }))
+        .amp(0.05, 0.2, 1.0, 0.2)
+        .mono(true, 0.05)
+        .drift(2.0)
+        .fx(FX.verb(0.25, 0.6)),
+        "The droning, growling wooden horn of Australia",
+    )
+    .root(),
+    p(
+        "guzheng",
+        "Guzheng",
+        "Guzheng",
+        World,
+        5,
+        plucked(Pluck { bright: 0.7, decay: 4.5, damp: 0.3, pick: 0.1, body: pluck::KOTO_BODY, body_mix: 0.5, release: 1.5, ..Pluck::new() })
+            .poly(16)
+            .vibrato(5.5, 12.0, 0.4)
+            .fx(FX.verb(0.35, 0.75)),
+        "Shimmering Chinese zither",
+    ),
+    p(
+        "kora",
+        "Kora",
+        "Kora",
+        World,
+        5,
+        plucked(Pluck { excite: Excite::Finger, bright: 0.6, decay: 3.5, damp: 0.35, pick: 0.25, body: pluck::BANJO_BODY, body_mix: 0.45, release: 1.2, ..Pluck::new() })
+            .poly(16)
+            .fx(FX.verb(0.25, 0.6)),
+        "Rippling West African harp-lute",
+    ),
+    // Winds.
+    p(
+        "bassoon",
+        "Bassoon",
+        "Bassoon",
+        Winds,
+        3,
+        Sound::new(Engine::Formant(Formant {
+            bright: 0.35,
+            peaks: [(440.0, 1.0, 5.0), (1150.0, 0.5, 5.0), (2500.0, 0.2, 5.0), (0.0, 0.0, 1.0)],
+            direct: 0.35,
+            air: 0.04,
+            chiff: 0.1,
+            ..Formant::new()
+        }))
+        .amp(0.04, 0.2, 0.9, 0.12)
+        .mono(true, 0.04)
+        .vibrato(5.0, 10.0, 0.4)
+        .drift(3.0)
+        .breathy()
+        .fx(FX.verb(0.25, 0.6)),
+        "Woody, low double reed",
+    )
+    .root(),
+    p(
+        "piccolo",
+        "Piccolo",
+        "Flute",
+        Winds,
+        7,
+        Sound::new(Engine::Formant(Formant { pure: 0.6, bright: 0.3, air: 0.1, chiff: 0.4, ..FLUTE }))
+            .amp(0.03, 0.15, 0.9, 0.1)
+            .mono(true, 0.02)
+            .vibrato(5.5, 12.0, 0.3)
+            .drift(5.0)
+            .breathy()
+            .fx(FX.verb(0.25, 0.6)),
+        "The flute's tiny, piercing sister",
+    )
+    .root(),
+    p(
+        "whistle-low",
+        "Low whistle",
+        "Tin whistle",
+        Winds,
+        5,
+        Sound::new(Engine::Formant(Formant { pure: 0.7, bright: 0.18, air: 0.2, chiff: 0.45, ..FLUTE }))
+            .amp(0.03, 0.15, 0.9, 0.12)
+            .mono(true, 0.03)
+            .vibrato(5.0, 10.0, 0.5)
+            .drift(5.0)
+            .breathy()
+            .fx(FX.verb(0.35, 0.75)),
+        "Mellow, haunting Irish low whistle",
+    )
+    .root(),
+    p(
+        "clarinet-bass",
+        "Bass clarinet",
+        "Clarinet",
+        Winds,
+        3,
+        Sound::new(Engine::Formant(Formant {
+            src: Wave::Square,
+            bright: 0.3,
+            peaks: [(900.0, 0.4, 3.0), (2000.0, 0.2, 4.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)],
+            direct: 0.8,
+            air: 0.07,
+            chiff: 0.12,
+            ..Formant::new()
+        }))
+        .amp(0.05, 0.2, 0.9, 0.15)
+        .mono(true, 0.04)
+        .vibrato(5.0, 4.0, 0.8)
+        .drift(3.0)
+        .breathy()
+        .fx(FX.verb(0.25, 0.55)),
+        "Dark, velvety low clarinet",
+    )
+    .root(),
+    p(
+        "sax-baritone",
+        "Baritone sax",
+        "Saxophone",
+        Winds,
+        3,
+        Sound::new(Engine::Formant(Formant {
+            bright: 0.4,
+            peaks: formant::SAX,
+            direct: 0.45,
+            air: 0.1,
+            chiff: 0.15,
+            growl: 0.12,
+            bloom: 0.2,
+            bloom_time: 0.1,
+            ..Formant::new()
+        }))
+        .amp(0.04, 0.2, 0.9, 0.15)
+        .mono(true, 0.05)
+        .vibrato(5.0, 12.0, 0.45)
+        .drift(6.0)
+        .breathy()
+        .fx(FX.verb(0.25, 0.55)),
+        "Big, honking low sax",
+    )
+    .root(),
+    // Strings.
+    p(
+        "strings-tremolo",
+        "Tremolo strings",
+        "String section",
+        Strings,
+        4,
+        Sound::new(Engine::Formant(Formant { direct: 0.5, bright: 0.55, unison: 5, spread: 12.0, stereo: 0.8, air: 0.03, ..BOWED }))
+            .amp(0.05, 0.3, 0.9, 0.4)
+            .vibrato(5.0, 6.0, 0.3)
+            .fx(FX.tremolo(0.7, 12.0).verb(0.4, 0.85)),
+        "Trembling, tense strings for suspense",
+    ),
+    p(
+        "strings-low",
+        "Dark low strings",
+        "String section",
+        Strings,
+        3,
+        Sound::new(Engine::Formant(Formant {
+            peaks: formant::CELLO,
+            direct: 0.45,
+            bright: 0.4,
+            unison: 5,
+            spread: 10.0,
+            stereo: 0.8,
+            air: 0.02,
+            bloom: 0.3,
+            bloom_time: 0.2,
+            ..BOWED
+        }))
+        .amp(0.3, 0.5, 1.0, 1.0)
+        .vibrato(4.5, 6.0, 0.5)
+        .fx(FX.eq(3.0, 0.0, 800.0, -2.0).verb(0.5, 1.0)),
+        "Cellos and basses, low and brooding",
+    ),
+    p(
+        "viola",
+        "Solo viola",
+        "Viola",
+        Strings,
+        4,
+        Sound::new(Engine::Formant(Formant { peaks: [(220.0, 0.9, 5.0), (380.0, 0.8, 5.0), (900.0, 0.5, 4.0), (2400.0, 0.3, 4.0)], bright: 0.5, ..BOWED }))
+            .amp(0.09, 0.3, 0.9, 0.25)
+            .mono(true, 0.045)
+            .vibrato(5.3, 16.0, 0.28)
+            .drift(4.0)
+            .fx(FX.verb(0.25, 0.6)),
+        "Warm, husky middle strings",
+    )
+    .root(),
+    // Brass.
+    p(
+        "horn-section",
+        "Horn section",
+        "French horn",
+        Brass,
+        4,
+        Sound::new(Engine::Formant(Formant {
+            bright: 0.35,
+            peaks: [(400.0, 1.0, 4.0), (1000.0, 0.5, 4.0), (2500.0, 0.2, 4.0), (0.0, 0.0, 1.0)],
+            bloom: 0.5,
+            bloom_time: 0.25,
+            unison: 4,
+            spread: 8.0,
+            stereo: 0.7,
+            ..BRASS
+        }))
+        .amp(0.1, 0.3, 0.9, 0.5)
+        .poly(8)
+        .breathy()
+        .fx(FX.verb(0.5, 0.95)),
+        "Noble horns for heroic film themes",
+    ),
 ];
 
 /// How much louder or quieter each preset is played so that all of them sit at about the same loudness (dB, measured
@@ -2052,6 +2847,55 @@ static TRIM: &[(&str, f32)] = &[
     ("voice-aah", -3.4),
     ("voice-whistle", -8.2),
     ("voice-robot", -2.5),
+    ("fx-metal", -11.3),
+    ("fx-metal-hall", -11.1),
+    ("fx-trailer", -12.9),
+    ("fx-trailer-tight", -13.5),
+    ("metal-plate", -4.8),
+    ("metal-pipe", -8.1),
+    ("metal-anvil", -4.9),
+    ("metal-bowed", 1.5),
+    ("metal-saw", -10.1),
+    ("metal-bowed-vibes", -3.8),
+    ("braam", -13.5),
+    ("braam-distorted", -5.8),
+    ("tension-drone", 6.9),
+    ("tension-pulse", -1.4),
+    ("choir-epic", 0.7),
+    ("choir-boys", -3.9),
+    ("choir-dark", 9.0),
+    ("choir-whisper", -0.7),
+    ("choir-gospel", 0.7),
+    ("voice-soprano", -3.2),
+    ("voice-tenor", 1.2),
+    ("voice-bass", 5.3),
+    ("voice-breathy", -2.3),
+    ("voice-throat", -1.6),
+    ("voice-digital-choir", -0.8),
+    ("voice-vocoder", -3.1),
+    ("voice-choir-pad", 10.1),
+    ("flute-dizi", -5.5),
+    ("flute-xiao", -8.1),
+    ("flute-quena", -6.9),
+    ("flute-ney", -7.1),
+    ("flute-bansuri-bass", -7.0),
+    ("flute-native", -7.4),
+    ("bagpipes-highland", -6.4),
+    ("bagpipes-uilleann", -5.3),
+    ("bagpipes-gaita", -5.5),
+    ("tanpura", -1.1),
+    ("didgeridoo", -3.8),
+    ("guzheng", -2.2),
+    ("kora", -13.3),
+    ("bassoon", 1.7),
+    ("piccolo", -8.2),
+    ("whistle-low", -7.3),
+    ("clarinet-bass", -6.6),
+    ("sax-baritone", 0.2),
+    ("strings-tremolo", -4.6),
+    ("strings-low", -7.8),
+    ("viola", -6.4),
+    ("horn-section", -3.3),
 ];
 
 impl Preset {
@@ -2109,9 +2953,28 @@ mod tests {
             assert_eq!(crate::music::tuning(a.tuning).id, a.tuning, "{}", a.id);
             assert!((1..=8).contains(&a.octave), "{}", a.id);
         }
-        assert!(PRESETS.len() >= 140);
+        assert!(PRESETS.len() >= 190);
         let names: Vec<_> = instruments().iter().map(|i| i.name).collect();
-        assert!(names.len() >= 60, "{}", names.len());
+        assert!(names.len() >= 75, "{}", names.len());
+    }
+
+    #[test]
+    fn every_family_fits_its_list() {
+        // The window lists 17 instruments of a family, and 17 presets of an instrument.
+        for g in Group::ALL {
+            let n = instruments().iter().filter(|i| i.group == g).count();
+            assert!((1..=17).contains(&n), "{}: {n}", g.name());
+        }
+        assert!(instruments().iter().all(|i| i.presets.len() <= 17));
+    }
+
+    #[test]
+    fn only_bagpipes_drone_and_they_can() {
+        for p in PRESETS.iter().filter(|p| p.drone) {
+            assert_eq!(p.instrument, "Bagpipes", "{}", p.id);
+            assert!(p.sound.poly > 2, "{}: room for the drones and the tune", p.id);
+        }
+        assert!(PRESETS.iter().any(|p| p.drone));
     }
 
     #[test]

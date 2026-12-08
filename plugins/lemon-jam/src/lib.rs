@@ -2,10 +2,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // This file is part of Lemon Studio: https://github.com/ItsAlphaNeon/Lemon-Studio
 
-//! Lemon Jam: an easy instrument player. Sixty-eight instruments with 150 presets (drums, keys, guitars, basses,
-//! strings, winds, brass, synths, bells and instruments from around the world), played in key from the computer
-//! keyboard in Lemon Studio's Jam window, layered round a loop, and then put in the song, where each layer plays
-//! through this plugin.
+//! Lemon Jam: an easy instrument player. Eighty-one instruments with 199 presets (drums, keys, guitars, basses,
+//! strings, winds, brass, synths, bells, instruments from around the world, voices and film sounds), played in key
+//! from the computer keyboard in Lemon Studio's Jam window (single notes, or chords on every key, over a drone if
+//! wanted), layered round a loop, and then put in the song, where each layer plays through this plugin.
 //!
 //! The plugin plays one preset with six controls: Tone, Space, Echo, Drive, Breath and Human.
 

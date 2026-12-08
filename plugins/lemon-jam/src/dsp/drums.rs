@@ -10,6 +10,10 @@
 //! relaxes. A kit is a list of pieces, each on the key General MIDI gives it (36 kick, 38 snare, 42 closed hat...), so
 //! the notes mean the same in any kit and in other programs. Pieces in the same choke group cut each other off, as a
 //! closed hi-hat stops an open one.
+//!
+//! The film kits add struck and dragged metal (a chain's links are grains of noise striking a few metal modes; a scrape
+//! is a tool catching and slipping on them) and a trailer's sounds: risers, falling subs, whooshes, cymbals played
+//! backwards, a heartbeat, layered hits and braams.
 
 use super::core::{key_hz, sin_turns, soft, t60, Biquad, Partial, Rng, Svf};
 use super::NoteInfo;
@@ -61,6 +65,31 @@ pub enum Kind {
     Dhol,
     DholStick,
     Agogo,
+    /// A chain's links rattling: thick at first, thinning as it settles (`snap`: how thick).
+    Chain,
+    /// Metal scraped: a tool catching and slipping, ringing the metal each time.
+    Scrape,
+    /// Struck steel: an anvil, a steel pipe, a sheet of metal that wobbles, a heavy industrial clank.
+    Anvil,
+    Pipe,
+    Sheet,
+    Clank,
+    /// A clock's dry tick.
+    Tick,
+    /// Noise and tone rising for `decay` seconds, then stopping.
+    Riser,
+    /// A sub-bass that falls.
+    SubDrop,
+    /// Air rushing past over `decay` seconds.
+    Whoosh,
+    /// A cymbal played backwards: it swells for `decay` seconds and stops.
+    Reverse,
+    /// Lub, dub.
+    Heartbeat,
+    /// A trailer's layered hit: a falling sub, a crack, metal and a rumble at once.
+    Impact,
+    /// A huge brassy blast: detuned saws through a filter that opens wide and slowly closes.
+    Braam,
 }
 
 /// A piece of a kit, on its key.
@@ -501,8 +530,74 @@ const CAJON: [Piece; 19] = join(
     [PERC[1], PERC[2], PERC[3], PERC[5], PERC[13], PERC[14], PERC[17], PERC[18]],
 );
 
+/// Film metal: chains, scrapes, anvils, pipes, sheets of metal, heavy clanks and a clock.
+const METALWORKS: [Piece; 32] = [
+    pc(36, "Low clank", Clank, 70.0, 1.4, 0.5, 0.5, 1.0),
+    pc(38, "Metal hit", Anvil, 620.0, 0.9, 0.6, 0.6, 0.85),
+    pc(42, "Chain rattle", Chain, 1700.0, 0.35, 0.6, 0.6, 0.75),
+    pc(46, "Chain drop", Chain, 1300.0, 1.4, 0.6, 1.0, 0.8),
+    pc(39, "Anvil", Anvil, 1150.0, 1.6, 0.7, 0.8, 0.8),
+    at(pc(45, "Low pipe", Pipe, 180.0, 2.5, 0.5, 0.4, 0.8), -0.3),
+    pc(47, "Pipe", Pipe, 262.0, 2.2, 0.5, 0.4, 0.8),
+    at(pc(50, "High pipe", Pipe, 370.0, 2.0, 0.5, 0.4, 0.8), 0.3),
+    pc(49, "Metal sheet", Sheet, 85.0, 3.0, 0.5, 0.5, 0.9),
+    at(pc(51, "Scrape", Scrape, 640.0, 1.6, 0.5, 0.5, 0.75), 0.25),
+    at(pc(53, "Tick", Tick, 3000.0, 0.03, 0.6, 0.6, 0.6), 0.2),
+    pc(35, "Deep clank", Clank, 46.0, 2.0, 0.45, 0.5, 1.0),
+    pc(37, "Rivet", Tick, 1900.0, 0.04, 0.5, 0.7, 0.6),
+    pc(40, "Hammer on steel", Anvil, 1600.0, 1.2, 0.8, 1.0, 0.8),
+    at(pc(44, "Chain drag", Chain, 1100.0, 2.4, 0.5, 0.25, 0.75), -0.25),
+    at(pc(54, "Chain shake", Chain, 2100.0, 0.7, 0.7, 0.8, 0.7), 0.25),
+    pc(41, "Girder", Clank, 98.0, 1.6, 0.6, 0.6, 0.9),
+    pc(43, "Metal bin", Clank, 150.0, 0.8, 0.7, 0.8, 0.85),
+    pc(48, "Brake drum", Anvil, 760.0, 0.7, 0.6, 0.5, 0.75),
+    pc(57, "Tam-tam", China, 120.0, 6.0, 0.4, 0.4, 0.6),
+    pc(52, "Gong", China, 180.0, 4.5, 0.5, 0.4, 0.6),
+    at(pc(55, "Long scrape", Scrape, 420.0, 3.2, 0.4, 0.4, 0.75), -0.25),
+    pc(56, "Thunder sheet", Sheet, 60.0, 4.5, 0.4, 0.7, 0.9),
+    pc(64, "Clock tock", Tick, 1500.0, 0.05, 0.4, 0.5, 0.6),
+    at(pc(63, "Small chain", Chain, 2600.0, 0.25, 0.7, 0.5, 0.65), 0.3),
+    pc(62, "Metal tap", Tick, 4200.0, 0.025, 0.7, 0.6, 0.55),
+    pc(60, "Bell plate", Anvil, 430.0, 2.4, 0.5, 0.4, 0.75),
+    at(pc(61, "Wire", Scrape, 1500.0, 0.6, 0.7, 0.6, 0.6), 0.35),
+    at(pc(82, "Metal shaker", Shaker, 9000.0, 0.12, 0.7, 0.6, 0.4), -0.3),
+    pc(75, "Wrench", Anvil, 2200.0, 0.4, 0.7, 0.7, 0.6),
+    pc(76, "Spring", Sheet, 220.0, 1.2, 0.6, 0.4, 0.7),
+    at(pc(81, "Triangle", Triangle, 3200.0, 2.0, 0.6, 0.3, 0.35), 0.4),
+];
+
+/// A film trailer's sounds: hits, booms, braams, risers, whooshes, reversed cymbals, falling subs and a heartbeat.
+const TRAILER: [Piece; 26] = [
+    pc(36, "Impact", Impact, 45.0, 3.5, 0.5, 0.5, 1.0),
+    pc(38, "Hit", Impact, 72.0, 2.2, 0.7, 0.7, 0.9),
+    pc(42, "Tick", Tick, 2800.0, 0.03, 0.6, 0.6, 0.6),
+    pc(46, "Whoosh", Whoosh, 1000.0, 0.9, 0.5, 0.5, 0.8),
+    pc(39, "Braam", Braam, 55.0, 3.0, 0.5, 0.5, 0.9),
+    pc(45, "Sub drop", SubDrop, 38.0, 3.0, 0.5, 0.5, 1.0),
+    pc(47, "Boom", Boom, 50.0, 3.0, 0.5, 0.6, 1.0),
+    pc(50, "Metal impact", Impact, 60.0, 3.0, 1.0, 0.8, 0.9),
+    pc(49, "Riser", Riser, 110.0, 4.0, 0.5, 0.5, 0.7),
+    pc(51, "Reverse cymbal", Reverse, 400.0, 2.0, 0.5, 0.5, 0.65),
+    pc(53, "Heartbeat", Heartbeat, 48.0, 0.8, 0.5, 0.5, 1.0),
+    pc(35, "Deep impact", Impact, 34.0, 5.0, 0.4, 0.4, 1.0),
+    pc(37, "Clock", Tick, 2000.0, 0.04, 0.5, 0.5, 0.6),
+    pc(40, "High braam", Braam, 82.0, 2.5, 0.6, 0.5, 0.85),
+    at(pc(44, "Fast whoosh", Whoosh, 1400.0, 0.4, 0.7, 0.5, 0.8), 0.3),
+    pc(54, "Short riser", Riser, 130.0, 2.0, 0.6, 0.5, 0.7),
+    pc(41, "Taiko", Taiko, 62.0, 1.6, 0.5, 0.6, 1.0),
+    pc(43, "Giant drum", Taiko, 45.0, 2.4, 0.45, 0.6, 1.0),
+    pc(48, "Snare hit", Snare, 200.0, 0.7, 0.6, 0.7, 0.85),
+    pc(57, "Long riser", Riser, 90.0, 8.0, 0.4, 0.5, 0.7),
+    pc(52, "Reverse hit", Reverse, 300.0, 1.0, 0.6, 0.5, 0.7),
+    pc(55, "Sub boom", SubDrop, 30.0, 5.0, 0.4, 0.5, 1.0),
+    at(pc(56, "Slow whoosh", Whoosh, 800.0, 2.0, 0.4, 0.5, 0.8), -0.3),
+    pc(64, "Low braam", Braam, 41.0, 3.5, 0.45, 0.5, 0.9),
+    pc(63, "Metal hit", Anvil, 700.0, 1.4, 0.7, 0.7, 0.8),
+    pc(62, "Gong", China, 150.0, 5.0, 0.45, 0.4, 0.6),
+];
+
 /// Every kit.
-pub const KITS: [Kit; 14] = [
+pub const KITS: [Kit; 16] = [
     Kit { id: "rock", name: "Rock kit", pieces: &ROCK },
     Kit { id: "pop", name: "Studio pop kit", pieces: &POP },
     Kit { id: "jazz", name: "Jazz brushes", pieces: &JAZZ },
@@ -517,6 +612,8 @@ pub const KITS: [Kit; 14] = [
     Kit { id: "dhol", name: "Dhol and dholak", pieces: &DHOL },
     Kit { id: "cinematic", name: "Cinematic percussion", pieces: &CINEMATIC },
     Kit { id: "cajon", name: "Cajon and hand percussion", pieces: &CAJON },
+    Kit { id: "metalworks", name: "Metal and chains", pieces: &METALWORKS },
+    Kit { id: "trailer", name: "Trailer hits and risers", pieces: &TRAILER },
 ];
 
 /// A kit by its index in `KITS` (the first if out of range).
@@ -543,6 +640,8 @@ pub struct DrumVoice {
     f1: Svf,
     f2: Svf,
     b1: Biquad,
+    /// A slow wobble's phase (a sheet of metal flexing, a scraping hand).
+    wob: f32,
     /// Envelopes: the tone, the noise, the click, and the pitch's bend.
     env_tone: f32,
     env_noise: f32,
@@ -574,6 +673,7 @@ impl Default for DrumVoice {
             f1: Svf::default(),
             f2: Svf::default(),
             b1: Biquad::default(),
+            wob: 0.0,
             env_tone: 0.0,
             env_noise: 0.0,
             env_click: 0.0,
@@ -741,6 +841,92 @@ impl DrumVoice {
                 self.f1.set(300.0, 0.1, sr);
                 self.fall_noise = t60(d * 0.6, sr);
                 self.fall_bend = t60(1.2, sr);
+            }
+            Chain => {
+                // A link's ring: bright and clashing, a fifth of a second whatever the rattle's length.
+                self.nmodes = 0;
+                for (ratio, amp, dec) in [(1.0, 0.5, 0.3), (1.43, 0.4, 0.26), (2.17, 0.35, 0.22), (2.91, 0.3, 0.2), (3.76, 0.25, 0.16), (4.62, 0.2, 0.13)] {
+                    let f = pitch * ratio;
+                    if f < sr * 0.45 {
+                        let i = self.nmodes;
+                        self.modes[i] = Partial::new(f, amp, 0.0, dec, sr);
+                        self.mode_hz[i] = f;
+                        self.mode_dec[i] = dec;
+                        self.nmodes += 1;
+                    }
+                }
+                self.f1.set((pitch * 3.0).min(sr * 0.45), 0.2, sr);
+                self.fall_click = t60(0.004, sr);
+            }
+            Scrape => {
+                modes(self, &[(1.0, 0.1, 0.4), (2.31, 0.08, 0.3), (3.7, 0.06, 0.25), (5.2, 0.04, 0.2)]);
+                self.f1.set((pitch * 4.0).min(sr * 0.45), 0.2, sr);
+                self.env_click = 0.0;
+                self.fall_click = t60(0.003, sr);
+            }
+            Anvil => {
+                modes(self, &[(1.0, 1.0, 1.0), (2.32, 0.8, 0.8), (4.25, 0.6, 0.6), (6.63, 0.45, 0.45), (9.38, 0.3, 0.3), (12.5, 0.2, 0.2)]);
+                self.f1.set((pitch * 3.0).min(sr * 0.45), 0.2, sr);
+                self.fall_noise = t60(0.008, sr);
+            }
+            Pipe => {
+                // A free tube's modes, far from harmonic.
+                modes(self, &[(1.0, 1.0, 1.0), (2.756, 0.6, 0.6), (5.404, 0.4, 0.35), (8.933, 0.2, 0.2), (13.34, 0.1, 0.12)]);
+                self.f1.set((pitch * 6.0).min(sr * 0.45), 0.3, sr);
+                self.fall_noise = t60(0.01, sr);
+            }
+            Sheet => {
+                modes(self, &[(1.0, 1.0, 1.0), (1.37, 0.8, 0.9), (1.92, 0.6, 0.8), (2.61, 0.5, 0.7), (3.4, 0.35, 0.5), (4.5, 0.25, 0.4)]);
+                self.f1.set((pitch * 3.0).min(sr * 0.45), 0.3, sr);
+                self.f2.set(220.0, 0.1, sr);
+                self.fall_noise = t60(d * 0.5, sr);
+                self.fall_bend = t60(d * 0.7, sr);
+            }
+            Clank => {
+                modes(self, &[(1.0, 1.0, 1.0), (1.73, 0.8, 0.8), (2.91, 0.65, 0.6), (4.1, 0.5, 0.45), (5.6, 0.35, 0.35), (7.3, 0.25, 0.25)]);
+                self.f1.set((pitch * 8.0).min(sr * 0.45), 0.15, sr);
+                self.fall_noise = t60(0.05 + 0.1 * p.snap, sr);
+            }
+            Tick => {
+                modes(self, &[(1.0, 1.0, 1.0), (1.59, 0.6, 0.7), (2.61, 0.4, 0.5)]);
+                self.f1.set((pitch * 2.0).min(sr * 0.45), 0.3, sr);
+                self.fall_noise = t60(0.004, sr);
+            }
+            Riser | Whoosh | Reverse => {
+                // Shaped by the time, not by falling: `env_tone` stays whole unless the piece is choked.
+                self.fall_tone = 1.0;
+                self.fall_noise = 1.0;
+                self.f1.set(300.0, 0.6, sr);
+                self.f2.set(if p.kind == Reverse { 7000.0 } else { 2500.0 }, 0.2, sr);
+                for (i, ph) in self.phase.iter_mut().enumerate() {
+                    *ph = (i as f32 * 0.37).fract();
+                }
+            }
+            SubDrop => {
+                self.fall_bend = t60(d * 0.6, sr);
+                self.f1.set(200.0, 0.1, sr);
+            }
+            Heartbeat => {
+                self.fall_tone = t60(0.32, sr);
+                self.bass_fall = t60(0.38, sr);
+                self.f1.set(140.0, 0.1, sr);
+            }
+            Impact => {
+                self.fall_bend = t60(0.8, sr);
+                self.fall_noise = t60(0.25 + 0.3 * p.snap, sr);
+                self.fall_click = t60(0.012, sr);
+                self.f1.set(250.0, 0.1, sr);
+                self.f2.set(2500.0 + 3000.0 * tone, 0.25, sr);
+                for (i, ph) in self.phase.iter_mut().enumerate() {
+                    *ph = (i as f32 * 0.37).fract();
+                }
+            }
+            Braam => {
+                self.fall_bend = t60(0.6, sr);
+                self.f1.set(pitch * 4.0, 0.35, sr);
+                for (i, ph) in self.phase.iter_mut().enumerate() {
+                    *ph = (i as f32 * 0.29).fract();
+                }
             }
         }
     }
@@ -932,6 +1118,186 @@ impl DrumVoice {
                     let rumble = self.f1.lp(n) * self.env_noise * 0.8;
                     let crack = n * self.env_click * 0.6;
                     soft((sub + rumble + crack) * 1.6)
+                }
+                Chain => {
+                    // Links strike now and then, thick at first and thinning out; each rings a few of the modes.
+                    let rate = (25.0 + 500.0 * p.snap) * self.env_tone;
+                    if self.rng.unit() * sr < rate {
+                        let a = (0.25 + 0.75 * self.rng.unit()) * self.env_tone.sqrt();
+                        for i in 0..self.nmodes {
+                            if self.rng.unit() < 0.6 {
+                                let k = a * (0.3 + 0.7 * self.rng.unit()) * 0.12;
+                                self.modes[i].strike(k);
+                            }
+                        }
+                        self.env_click = self.env_click.max(a);
+                    }
+                    let mut tone = 0.0;
+                    for m in self.modes.iter_mut().take(self.nmodes) {
+                        tone += m.next();
+                    }
+                    soft(tone * 1.5) + self.f1.hp(n) * self.env_click * 0.35
+                }
+                Scrape => {
+                    // The tool catches and slips unevenly (the hand speeds up and slows down), ringing the metal.
+                    let swell = (secs / 0.06).min(1.0);
+                    self.wob += 0.7 / sr;
+                    self.wob -= self.wob.floor();
+                    let rate = p.pitch * 0.2 * (1.0 + 0.35 * sin_turns(self.wob));
+                    self.phase[0] += rate * (0.6 + 0.8 * self.rng.unit()) / sr;
+                    if self.phase[0] >= 1.0 {
+                        self.phase[0] -= self.phase[0].floor();
+                        let a = (0.4 + 0.6 * self.rng.unit()) * 0.12 * self.env_tone * swell;
+                        for i in 0..self.nmodes {
+                            self.modes[i].strike(a);
+                        }
+                        self.env_click = self.env_click.max(0.5 * self.env_tone * swell);
+                    }
+                    let mut tone = 0.0;
+                    for m in self.modes.iter_mut().take(self.nmodes) {
+                        tone += m.next();
+                    }
+                    let grit = self.f1.bp(n) * (0.15 * swell * self.env_tone + self.env_click * 0.5);
+                    soft(tone * 2.0) + grit
+                }
+                Anvil | Pipe | Tick => {
+                    let mut tone = 0.0;
+                    for m in self.modes.iter_mut().take(self.nmodes) {
+                        tone += m.next();
+                    }
+                    let click = match p.kind {
+                        Tick => self.f1.hp(n),
+                        _ => self.f1.bp(n),
+                    };
+                    let (body, hit) = match p.kind {
+                        Anvil => (0.7, 0.6 + p.snap),
+                        Pipe => (0.8, 0.4 * p.snap),
+                        _ => (0.8, 0.4 + p.snap),
+                    };
+                    tone * body + click * self.env_noise * hit
+                }
+                Sheet => {
+                    // The sheet flexes: its modes wobble and it rumbles.
+                    self.wob += (5.0 + 3.0 * p.tone) / sr;
+                    self.wob -= self.wob.floor();
+                    if self.t % 32 == 0 {
+                        let f = 1.0 + 0.06 * self.bend * sin_turns(self.wob);
+                        for i in 0..self.nmodes {
+                            self.modes[i].tune(self.mode_hz[i] * f, self.mode_dec[i], sr);
+                        }
+                    }
+                    let mut tone = 0.0;
+                    for m in self.modes.iter_mut().take(self.nmodes) {
+                        tone += m.next();
+                    }
+                    let flap = 0.6 + 0.4 * sin_turns(self.wob * 2.0).abs();
+                    let rumble = self.f2.lp(n) * self.env_noise * 1.2 * flap;
+                    tone * 0.6 + rumble + self.f1.bp(n) * self.env_noise * 0.3 * p.snap
+                }
+                Clank => {
+                    let mut tone = 0.0;
+                    for m in self.modes.iter_mut().take(self.nmodes) {
+                        tone += m.next();
+                    }
+                    let hit = self.f1.bp(n) * self.env_noise * (0.4 + p.snap);
+                    let drive = 1.5 + 2.0 * p.tone;
+                    soft((tone + hit) * drive) / drive.sqrt() * 1.2
+                }
+                Riser => {
+                    // Two octaves up and the noise's band from low to high, louder all the way, then it stops.
+                    let d = p.decay.max(0.05);
+                    let x = (secs / d).min(1.0);
+                    if self.t % 32 == 0 {
+                        self.f1.set(300.0 * (x * 4.3).exp2(), 0.6, sr);
+                    }
+                    let f = p.pitch * (x * 2.0).exp2();
+                    let mut saw = 0.0;
+                    for (i, k) in [1.0, 1.007, 2.0].into_iter().enumerate() {
+                        self.phase[i] += f * k / sr;
+                        self.phase[i] -= self.phase[i].floor();
+                        saw += 2.0 * self.phase[i] - 1.0;
+                    }
+                    let e = (0.12 + 0.88 * x * x) * if secs < d { 1.0 } else { (1.0 - (secs - d) / 0.03).max(0.0) };
+                    (self.f1.bp(n) * 1.2 + saw * 0.15) * e * self.env_tone
+                }
+                SubDrop => {
+                    let f = p.pitch * (1.0 + 3.0 * self.bend);
+                    self.phase[0] += f / sr;
+                    self.phase[0] -= self.phase[0].floor();
+                    let thump = self.f1.lp(n) * self.env_click * 0.5;
+                    soft((sin_turns(self.phase[0]) * self.env_tone + thump) * 1.4)
+                }
+                Whoosh => {
+                    // It comes, passes and goes: louder and higher to the middle, then away.
+                    let d = p.decay.max(0.05);
+                    let x = (secs / d).min(1.0);
+                    let shape = (std::f32::consts::PI * x).sin();
+                    if self.t % 32 == 0 {
+                        self.f1.set(p.pitch * (0.3 + 4.0 * shape * (0.5 + 0.5 * p.tone)), 0.55, sr);
+                    }
+                    let e = if secs < d { 0.02 + shape * shape * (1.0 - 0.3 * x) } else { 0.0 };
+                    (self.f1.bp(n) * 1.5 + self.f2.hp(n) * 0.1 * shape) * e * self.env_tone
+                }
+                Reverse => {
+                    // A cymbal's swell, backwards: louder faster and faster, then cut off.
+                    let d = p.decay.max(0.05);
+                    let x = (secs / d).min(1.0);
+                    let mut m = 0.0;
+                    let k = p.pitch / 400.0;
+                    for (i, ph) in self.phase.iter_mut().enumerate() {
+                        *ph += METAL_HZ[i] * k / sr;
+                        *ph -= ph.floor();
+                        m += if *ph < 0.5 { 1.0 } else { -1.0 };
+                    }
+                    let hp = self.f1.hp(m * 0.07 + n * 0.6);
+                    let e = if secs < d { 0.06 * (2.8 * x).exp() } else { 0.0 };
+                    (self.f2.bp(hp) * 0.6 + hp * 0.5) * e * self.env_tone
+                }
+                Heartbeat => {
+                    // Lub, then dub a third of a second later and a little higher.
+                    if self.t == (0.3 * sr) as u32 {
+                        self.bass_env = 0.75;
+                    }
+                    self.phase[0] += p.pitch * (1.0 + 0.6 * self.bend) / sr;
+                    self.phase[0] -= self.phase[0].floor();
+                    let lub = sin_turns(self.phase[0]) * self.env_tone;
+                    self.bass_phase += p.pitch * 1.15 / sr;
+                    self.bass_phase -= self.bass_phase.floor();
+                    let dub = sin_turns(self.bass_phase) * self.bass_env;
+                    self.bass_env *= self.bass_fall;
+                    soft((lub + dub) * 1.5 + self.f1.lp(n) * (self.env_tone + self.bass_env) * 0.15)
+                }
+                Impact => {
+                    // A sub that falls, a crack, metal and a rumble, all at once.
+                    self.phase[0] += p.pitch * (1.0 + 2.0 * self.bend) / sr;
+                    self.phase[0] -= self.phase[0].floor();
+                    let sub = sin_turns(self.phase[0]) * self.env_tone;
+                    let mut m = 0.0;
+                    for i in 1..6 {
+                        self.phase[i] += METAL_HZ[i] * 1.6 / sr;
+                        self.phase[i] -= self.phase[i].floor();
+                        m += if self.phase[i] < 0.5 { 1.0 } else { -1.0 };
+                    }
+                    let metal = self.f2.bp(m * 0.15 + n * 0.3) * self.env_noise * p.tone;
+                    let rumble = self.f1.lp(n) * self.env_noise;
+                    let crack = n * self.env_click;
+                    soft((sub * 1.2 + rumble + metal + crack) * 1.4)
+                }
+                Braam => {
+                    // Detuned saws an octave apart and a fifth, a filter that opens wide and slowly closes, and drive.
+                    const DETUNE: [f32; 6] = [1.0, 1.006, 0.994, 2.0, 2.008, 1.5];
+                    let mut saw = 0.0;
+                    for (i, ph) in self.phase.iter_mut().enumerate() {
+                        *ph += p.pitch * DETUNE[i] / sr;
+                        *ph -= ph.floor();
+                        saw += (2.0 * *ph - 1.0) * if i == 5 { 0.5 } else { 1.0 };
+                    }
+                    let attack = (secs / 0.04).min(1.0);
+                    if self.t % 32 == 0 {
+                        let open = attack * (0.25 + 0.75 * self.bend);
+                        self.f1.set(p.pitch * (1.5 + 14.0 * open * (0.5 + p.tone)), 0.35, sr);
+                    }
+                    soft(self.f1.lp(saw * 0.25) * 3.0) * self.env_tone * attack
                 }
             };
             self.env_tone *= self.fall_tone;

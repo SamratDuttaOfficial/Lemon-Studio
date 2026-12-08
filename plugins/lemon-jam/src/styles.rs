@@ -8,6 +8,8 @@
 //! The styles describe a general sound only (the instruments, tempo and harmony an artist is known for). They hold no
 //! melodies, recordings or other material of the artists, who have nothing to do with Lemon Studio.
 
+use crate::music::ChordKind;
+
 /// One layer a style sets up: a preset (by id) and how its notes are helped.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Part {
@@ -16,15 +18,26 @@ pub struct Part {
     pub octave: i8,
     /// Notes held down repeat at this many per beat (0: they don't), like tremolo picking or a drum roll.
     pub roll: u8,
+    /// The chords its chord keys play (`None`: the instrument's own).
+    pub chord: Option<ChordKind>,
 }
 
 const fn part(preset: &'static str) -> Part {
-    Part { preset, octave: 0, roll: 0 }
+    Part { preset, octave: 0, roll: 0, chord: None }
 }
 
 const fn rolled(preset: &'static str, roll: u8) -> Part {
-    Part { preset, octave: 0, roll }
+    Part { preset, octave: 0, roll, chord: None }
 }
+
+impl Part {
+    /// Its chord keys play these chords.
+    const fn chords(self, kind: ChordKind) -> Part {
+        Part { chord: Some(kind), ..self }
+    }
+}
+
+use ChordKind::{Add9, Power, Seventh, Sus};
 
 /// What a style is in the spirit of.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -74,7 +87,7 @@ pub static STYLES: &[Style] = &[
         scale: "major",
         root: 7,
         swing: 0.0,
-        parts: &[part("acoustic-bedroom"), part("ukulele"), part("piano-felt"), part("perc-cajon"), part("choir-hum")],
+        parts: &[part("acoustic-bedroom").chords(Add9), part("ukulele"), part("piano-felt"), part("perc-cajon"), part("choir-hum")],
     },
     Style {
         id: "cigarettes-after-sex",
@@ -86,7 +99,7 @@ pub static STYLES: &[Style] = &[
         scale: "major",
         root: 9,
         swing: 0.0,
-        parts: &[part("kit-jazz"), part("bass-finger"), part("electric-dream"), part("pad-warm"), part("piano-felt")],
+        parts: &[part("kit-jazz"), part("bass-finger"), part("electric-dream").chords(Add9), part("pad-warm").chords(Add9), part("piano-felt")],
     },
     Style {
         id: "mono",
@@ -110,7 +123,7 @@ pub static STYLES: &[Style] = &[
         scale: "minor",
         root: 9,
         swing: 0.0,
-        parts: &[part("organ-church"), part("strings-staccato"), part("brass-epic"), part("perc-cinematic"), part("piano-felt"), part("pad-dark")],
+        parts: &[part("organ-church").chords(Sus), part("strings-staccato"), part("brass-epic").chords(Power), part("perc-cinematic"), part("piano-felt"), part("pad-dark")],
     },
     Style {
         id: "coldplay",
@@ -122,7 +135,7 @@ pub static STYLES: &[Style] = &[
         scale: "major",
         root: 5,
         swing: 0.0,
-        parts: &[part("kit-big-room"), part("piano-pop"), part("electric-chorus"), part("bass-pick"), part("keys-supersaw")],
+        parts: &[part("kit-big-room"), part("piano-pop").chords(Add9), part("electric-chorus"), part("bass-pick"), part("keys-supersaw").chords(Sus)],
     },
     Style {
         id: "daft-punk",
@@ -134,7 +147,7 @@ pub static STYLES: &[Style] = &[
         scale: "dorian",
         root: 6,
         swing: 0.0,
-        parts: &[part("machine-909"), part("synthbass-funk"), part("keys-house"), part("electric-funk"), part("voice-robot")],
+        parts: &[part("machine-909"), part("synthbass-funk"), part("keys-house").chords(Seventh), part("electric-funk"), part("voice-robot")],
     },
     Style {
         id: "tame-impala",
@@ -146,7 +159,7 @@ pub static STYLES: &[Style] = &[
         scale: "dorian",
         root: 9,
         swing: 0.0,
-        parts: &[part("kit-pop"), part("synthbass-fat"), part("keys-psych"), part("electric-fuzz"), part("pad-strings")],
+        parts: &[part("kit-pop"), part("synthbass-fat"), part("keys-psych").chords(Seventh), part("electric-fuzz"), part("pad-strings")],
     },
     Style {
         id: "ar-rahman",
@@ -254,7 +267,7 @@ pub static STYLES: &[Style] = &[
         scale: "dorian",
         root: 2,
         swing: 0.25,
-        parts: &[part("kit-lofi"), part("ep-dusty"), part("bass-upright"), part("flute"), part("pad-vapor")],
+        parts: &[part("kit-lofi"), part("ep-dusty").chords(Seventh), part("bass-upright"), part("flute"), part("pad-vapor")],
     },
     Style {
         id: "arijit-singh",
@@ -278,7 +291,7 @@ pub static STYLES: &[Style] = &[
         scale: "major",
         root: 4,
         swing: 0.0,
-        parts: &[part("electric-ambient"), part("choir-angels"), part("glockenspiel"), part("strings-cinematic"), part("kit-big-room")],
+        parts: &[part("electric-ambient"), part("choir-angels").chords(Add9), part("glockenspiel"), part("strings-cinematic"), part("kit-big-room")],
     },
     Style {
         id: "ennio-morricone",
@@ -293,6 +306,26 @@ pub static STYLES: &[Style] = &[
         parts: &[part("voice-whistle"), part("electric-surf"), part("trumpet-western"), part("choir-aah"), part("harmonica")],
     },
     Style {
+        id: "ludwig-goransson",
+        name: "Ludwig Göransson",
+        kind: Kind::Artist,
+        tag: "Sweden, tense film scores",
+        tip: "Hold a key on the ticking pulse, let low strings tremble under metal and chains, then a braam and a dark choir",
+        tempo: 118.0,
+        scale: "phrygian",
+        root: 2,
+        swing: 0.0,
+        parts: &[
+            part("fx-metal"),
+            rolled("tension-pulse", 4),
+            part("strings-tremolo"),
+            part("braam").chords(Power),
+            part("choir-dark"),
+            part("metal-bowed"),
+            part("synthbass-sub"),
+        ],
+    },
+    Style {
         id: "lofi-beats",
         name: "Lo-fi beats",
         kind: Kind::Genre,
@@ -302,7 +335,7 @@ pub static STYLES: &[Style] = &[
         scale: "dorian",
         root: 9,
         swing: 0.3,
-        parts: &[part("kit-lofi"), part("piano-lofi"), part("bass-upright"), part("ep-dusty"), part("pad-vapor")],
+        parts: &[part("kit-lofi"), part("piano-lofi").chords(Seventh), part("bass-upright"), part("ep-dusty").chords(Seventh), part("pad-vapor")],
     },
     Style {
         id: "synthwave",
@@ -350,7 +383,7 @@ pub static STYLES: &[Style] = &[
         scale: "lydian",
         root: 2,
         swing: 0.0,
-        parts: &[part("pad-glass"), part("piano-ambient"), part("singing-bowl"), part("choir-ooh"), part("pad-dark")],
+        parts: &[part("pad-glass").chords(Add9), part("piano-ambient").chords(Add9), part("singing-bowl"), part("choir-ooh"), part("pad-dark")],
     },
     Style {
         id: "bossa-nova",
@@ -362,7 +395,7 @@ pub static STYLES: &[Style] = &[
         scale: "major",
         root: 7,
         swing: 0.0,
-        parts: &[part("acoustic-nylon"), part("perc-latin"), part("bass-upright"), part("flute"), part("ep-tine")],
+        parts: &[part("acoustic-nylon").chords(Seventh), part("perc-latin"), part("bass-upright"), part("flute"), part("ep-tine").chords(Seventh)],
     },
     Style {
         id: "rock",
@@ -387,6 +420,42 @@ pub static STYLES: &[Style] = &[
         root: 1,
         swing: 0.0,
         parts: &[part("machine-trap"), part("synthbass-sub"), part("pluck-fm-bells"), part("pad-dark")],
+    },
+    Style {
+        id: "film-trailer",
+        name: "Film trailer",
+        kind: Kind::Genre,
+        tag: "Epic, tense and huge",
+        tip: "Braams and hits on the beat, risers from the trailer kit, low strings and an epic choir building up",
+        tempo: 90.0,
+        scale: "minor",
+        root: 2,
+        swing: 0.0,
+        parts: &[part("fx-trailer"), part("braam").chords(Power), part("choir-epic"), part("strings-low"), part("brass-epic").chords(Power), part("piano-felt")],
+    },
+    Style {
+        id: "celtic",
+        name: "Celtic",
+        kind: Kind::Genre,
+        tag: "Ireland and Scotland",
+        tip: "Bagpipes over their drone or a lively whistle, a fiddle, a harp and a light beat",
+        tempo: 108.0,
+        scale: "mixolydian",
+        root: 9,
+        swing: 0.2,
+        parts: &[part("bagpipes-highland"), part("whistle-tin"), part("violin"), part("harp"), part("perc-cajon"), part("bagpipes-uilleann")],
+    },
+    Style {
+        id: "chinese-traditional",
+        name: "Chinese traditional",
+        kind: Kind::Genre,
+        tag: "Guzheng, dizi and erhu",
+        tip: "Five notes that never clash: a flowing guzheng, a bright dizi or a soft xiao, and the erhu singing",
+        tempo: 76.0,
+        scale: "chinese",
+        root: 2,
+        swing: 0.0,
+        parts: &[part("guzheng"), part("flute-dizi"), part("erhu"), part("flute-xiao"), part("perc-cinematic")],
     },
 ];
 

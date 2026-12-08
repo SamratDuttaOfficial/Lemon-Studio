@@ -59,6 +59,11 @@ pub const GAMELAN: [Mode; MODES] = pad([(1.0, 1.0, 3.5), (2.76, 0.4, 1.8), (4.72
 pub const TOY_PIANO: [Mode; MODES] = pad([(1.0, 1.0, 0.9), (3.95, 0.5, 0.4), (7.3, 0.3, 0.2), (11.2, 0.15, 0.1)]);
 pub const CROTALES: [Mode; MODES] = pad([(1.0, 1.0, 6.0), (2.32, 0.5, 3.0), (4.25, 0.35, 1.8), (6.63, 0.2, 1.0)]);
 pub const BOWL: [Mode; MODES] = pad([(1.0, 1.0, 9.0), (2.71, 0.5, 6.0), (5.15, 0.25, 3.5), (1.003, 0.8, 9.0)]);
+/// Struck steel for film scores: a plate (dense and clashing), a free pipe, an anvil.
+pub const PLATE: [Mode; MODES] =
+    pad([(1.0, 1.0, 4.0), (1.58, 0.7, 3.5), (2.31, 0.6, 3.0), (2.94, 0.45, 2.5), (3.67, 0.35, 2.0), (4.53, 0.25, 1.5), (5.39, 0.18, 1.2), (6.47, 0.12, 0.9)]);
+pub const PIPE: [Mode; MODES] = pad([(1.0, 1.0, 5.0), (2.756, 0.7, 3.5), (5.404, 0.45, 2.2), (8.933, 0.25, 1.4), (13.34, 0.12, 0.8)]);
+pub const ANVIL: [Mode; MODES] = pad([(1.0, 1.0, 2.5), (2.32, 0.8, 2.0), (4.25, 0.6, 1.5), (6.63, 0.4, 1.0), (9.38, 0.25, 0.7), (12.5, 0.15, 0.5)]);
 
 /// A table of fewer modes, the rest silent.
 const fn pad<const N: usize>(m: [Mode; N]) -> [Mode; MODES] {

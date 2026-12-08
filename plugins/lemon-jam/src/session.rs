@@ -5,6 +5,10 @@
 //! A jam as the window keeps it: its layers and what they recorded, the key, the scale and the octave, and what each
 //! key of the computer keyboard plays. It turns key presses into [`Cmd`]s for the sound and what the sound recorded
 //! into notes, snapped to the beat, made a little human, with breaths before a wind player's phrases.
+//!
+//! The number row plays chords; with a layer's chord keys on, so do the letter rows. A chord is played at once,
+//! strummed, or as an arpeggio that goes round while the key is held. A layer can drone on the key's root under what it
+//! plays (bagpipes always start with their drones).
 
 use std::time::Instant;
 
@@ -12,8 +16,57 @@ use crate::catalog::{self, Chords, Preset};
 use crate::dsp::core::{db, Rng};
 use crate::dsp::{Macros, Synth, BREATH_KEY};
 use crate::jam::{Cmd, Event, Note, BEATS, MAX_LAYERS, PPQ};
-use crate::music::{self, Place, Row, Scale};
+use crate::music::{self, ChordKind, Place, Row, Scale};
 use crate::styles::Style;
+
+/// How a chord key plays its chord.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChordPlay {
+    /// Every note at once.
+    Together,
+    /// Low to high, quickly, as a hand strums (a chord played again soon after: high to low).
+    Strum,
+    /// One note after another, low to high and round again while the key is held: eighth notes or sixteenths.
+    Arp8,
+    Arp16,
+}
+
+impl ChordPlay {
+    pub const ALL: [ChordPlay; 4] = [ChordPlay::Together, ChordPlay::Strum, ChordPlay::Arp8, ChordPlay::Arp16];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ChordPlay::Together => "Together",
+            ChordPlay::Strum => "Strum",
+            ChordPlay::Arp8 => "Arpeggio 1/8",
+            ChordPlay::Arp16 => "Arpeggio 1/16",
+        }
+    }
+
+    /// What it does, for a tooltip.
+    pub fn hint(self) -> &'static str {
+        match self {
+            ChordPlay::Together => "every note of the chord at once, like a hand on a piano",
+            ChordPlay::Strum => "the notes quickly one after another, low to high, as a guitarist strums; play a chord again quickly to strum back up",
+            ChordPlay::Arp8 => "the notes one after another in eighth notes, round and round while you hold the key, in time with the tempo",
+            ChordPlay::Arp16 => "the notes one after another in sixteenth notes, round and round while you hold the key, in time with the tempo",
+        }
+    }
+
+    /// Notes a beat of an arpeggio (0: it is no arpeggio).
+    pub fn rate(self) -> f32 {
+        match self {
+            ChordPlay::Arp8 => 2.0,
+            ChordPlay::Arp16 => 4.0,
+            _ => 0.0,
+        }
+    }
+
+    /// How a preset's chords are played unless the player picks otherwise: strummed on strings, else at once.
+    pub fn natural(p: &Preset) -> ChordPlay {
+        if matches!(p.chords, Chords::Strum | Chords::Power) { ChordPlay::Strum } else { ChordPlay::Together }
+    }
+}
 
 /// What recorded notes are pulled onto.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +128,13 @@ pub struct Layer {
     pub tuning: &'static str,
     /// Held keys repeat this many times a beat (0: they don't).
     pub roll: u8,
+    /// The letter rows play chords too, as the number row does (on an instrument that plays chords).
+    pub chord_keys: bool,
+    /// The chords the chord keys play, and how.
+    pub chord: ChordKind,
+    pub play: ChordPlay,
+    /// A drone on the key's root sounds with what the layer plays (on an instrument that plays more than one note).
+    pub drone: bool,
     /// The notes as they were before each take, for undo.
     pub undo: Vec<Vec<Note>>,
 }
@@ -93,12 +153,28 @@ impl Layer {
             octave: p.octave,
             tuning: p.tuning,
             roll: 0,
+            chord_keys: false,
+            chord: if p.chords == Chords::Power { ChordKind::Power } else { ChordKind::Triad },
+            play: ChordPlay::natural(p),
+            drone: p.drone,
             undo: Vec::new(),
         }
     }
 
     pub fn preset(&self) -> &'static Preset {
         catalog::preset(self.preset)
+    }
+
+    /// Its instrument plays chords (not drums, not one note at a time).
+    pub fn plays_chords(&self) -> bool {
+        let p = self.preset();
+        !p.is_drums() && p.chords != Chords::Root
+    }
+
+    /// Its instrument can drone under what it plays (it plays more than one note at a time).
+    pub fn can_drone(&self) -> bool {
+        let p = self.preset();
+        !p.is_drums() && p.sound.poly > 1
     }
 
     /// The notes that sound (the breaths left out).
@@ -114,6 +190,8 @@ struct Held {
     index: usize,
     slot: u8,
     keys: Vec<u8>,
+    /// It plays an arpeggio: let go, the notes still to come are dropped.
+    arp: bool,
 }
 
 /// A recorded key that has gone down and not yet up.
@@ -135,6 +213,8 @@ const PHRASE_GAP: f64 = 0.45;
 /// How far ahead of the phrase the breath starts, and how long it lasts (seconds).
 const BREATH_LEAD: f64 = 0.32;
 const BREATH_LEN: f64 = 0.25;
+/// Velocity of a drone, under the playing.
+const DRONE_VEL: f32 = 0.6;
 
 pub struct Session {
     pub layers: Vec<Layer>,
@@ -159,6 +239,8 @@ pub struct Session {
     /// The style the jam was set up from.
     pub style: Option<&'static str>,
     held: Vec<Held>,
+    /// The drones sounding: a layer (slot) and its keys.
+    drones: Vec<(u8, Vec<u8>)>,
     open: Vec<Open>,
     /// The layer (slot) a take is going into, and whether it has saved its undo yet.
     take: Option<(u8, bool)>,
@@ -192,6 +274,7 @@ impl Session {
             breath: true,
             style: None,
             held: Vec::new(),
+            drones: Vec::new(),
             open: Vec::new(),
             take: None,
             strum: None,
@@ -247,12 +330,14 @@ impl Session {
         }
         let l = self.layers.remove(i);
         self.held.retain(|h| h.slot != l.slot);
+        self.drones.retain(|d| d.0 != l.slot);
         self.open.retain(|o| o.slot != l.slot);
         self.current = self.current.min(self.layers.len() - 1);
         vec![Cmd::Synth { layer: l.slot, synth: None }, Cmd::Notes { layer: l.slot, notes: Box::new(Vec::new()) }]
     }
 
-    /// Layer `i` plays `preset` from now (a new instrument starts in its own octave and tuning).
+    /// Layer `i` plays `preset` from now (a new instrument starts in its own octave and tuning, plays its chords its
+    /// own way, and drones if it is one that does). Its drone, if one sounded, stopped with the instrument it had.
     pub fn set_preset(&mut self, i: usize, preset: usize) {
         let Some(l) = self.layers.get_mut(i) else { return };
         let (old, new) = (catalog::preset(l.preset), catalog::preset(preset));
@@ -262,8 +347,17 @@ impl Session {
             if new.is_drums() != old.is_drums() {
                 l.roll = 0;
             }
+            l.play = ChordPlay::natural(new);
+            if new.chords == Chords::Power {
+                l.chord = ChordKind::Power;
+            } else if old.chords == Chords::Power && l.chord == ChordKind::Power {
+                l.chord = ChordKind::Triad;
+            }
+            l.drone = new.drone;
         }
         l.preset = preset;
+        let slot = l.slot;
+        self.drones.retain(|d| d.0 != slot);
     }
 
     /// The macros layer `i` plays with.
@@ -317,12 +411,16 @@ impl Session {
         }
         self.layers.clear();
         self.held.clear();
+        self.drones.clear();
         self.open.clear();
         for (k, part) in s.parts.iter().take(MAX_LAYERS).enumerate() {
             let preset = catalog::find(part.preset).unwrap_or(0);
             let mut l = Layer::new(k as u8, preset);
             l.octave = (l.octave + part.octave).clamp(1, 8);
             l.roll = part.roll;
+            if let Some(kind) = part.chord {
+                l.chord = kind;
+            }
             self.layers.push(l);
         }
         if self.layers.is_empty() {
@@ -340,7 +438,14 @@ impl Session {
 
     // Keys.
 
-    /// What a key of the keyboard plays on layer `i`: its notes, low to high.
+    /// Whether a row plays chords on layer `i`: the number row always, the letter rows with the layer's chord keys on
+    /// (never on drums or an instrument that plays one note at a time).
+    pub fn chordal(&self, i: usize, row: Row) -> bool {
+        let l = &self.layers[i.min(self.layers.len() - 1)];
+        l.plays_chords() && (row == Row::Number || l.chord_keys)
+    }
+
+    /// What a key of the keyboard plays on layer `i`: its notes, low to high (strummed strings in string order).
     pub fn keys_of(&self, i: usize, row: Row, index: usize) -> Vec<u8> {
         let l = &self.layers[i.min(self.layers.len() - 1)];
         let p = l.preset();
@@ -348,22 +453,34 @@ impl Session {
             return music::drum_key(row, index).into_iter().collect();
         }
         let place = self.place(i);
-        if row != Row::Number {
+        if !self.chordal(i, row) {
+            if row == Row::Number {
+                // An instrument that plays one note at a time: the chord's root, an octave up.
+                return place.chord(index).first().map(|&r| r.saturating_add(12)).into_iter().collect();
+            }
             return place.note(row, index).into_iter().collect();
         }
-        let chord = place.chord(index);
-        let Some(&root) = chord.first() else { return Vec::new() };
-        match p.chords {
-            Chords::Block => chord,
-            Chords::Root => vec![root.saturating_add(12)],
-            Chords::Strum => music::voicing(&chord, music::tuning(l.tuning)),
-            Chords::Power => {
-                // On the low strings: the root within an octave of the lowest one, its fifth and octave.
-                let low = music::tuning(l.tuning).strings.iter().copied().min().unwrap_or(40);
-                let r = low + (root + 12 - low % 12) % 12;
-                vec![r, r + 7, r + 12]
-            }
+        let Some((root, shape, low)) = place.chord_key(row, index, l.chord) else { return Vec::new() };
+        if !matches!(p.chords, Chords::Strum | Chords::Power) {
+            return music::smooth(root, &shape, low);
         }
+        // On strings: fingered in the tuning as a guitarist would (the row above an octave up, the row below down).
+        let t = music::tuning(l.tuning);
+        let shift = match row {
+            Row::Top => 12,
+            Row::Bottom => -12,
+            _ => 0,
+        };
+        let notes: Vec<i32> = if l.chord == ChordKind::Power {
+            // On the low strings: the root within an octave of the lowest one, its fifth and octave.
+            let lowest = i32::from(t.strings.iter().copied().min().unwrap_or(40));
+            let r = lowest + (root - lowest).rem_euclid(12);
+            shape.iter().map(|s| r + s).collect()
+        } else {
+            let chord: Vec<u8> = shape.iter().filter_map(|&s| music::key(root + s)).collect();
+            music::voicing(&chord, t).into_iter().map(i32::from).collect()
+        };
+        notes.into_iter().filter_map(|k| music::key(k + shift)).collect()
     }
 
     /// What a key's cap says on layer `i`: the note, the chord or the drum.
@@ -374,13 +491,14 @@ impl Session {
         if let Some(kit) = l.preset().sound.kit() {
             return kit.piece(first).map_or_else(String::new, |p| p.name.to_string());
         }
-        if row == Row::Number {
-            return self.place(i).chord_name(index);
+        if self.chordal(i, row) {
+            return music::chord_name(&keys);
         }
         music::key_name(first)
     }
 
-    /// A key goes down: the notes it plays on the current layer (Shift: accented, and a strum goes up).
+    /// A key goes down: the notes it plays on the current layer (Shift: accented, and a strum goes up), and the layer's
+    /// drone if it drones and is not yet.
     pub fn press(&mut self, row: Row, index: usize, accent: bool, at: Instant) -> Vec<Cmd> {
         if self.held.iter().any(|h| h.row == row && h.index == index) {
             return Vec::new();
@@ -390,46 +508,140 @@ impl Session {
         if keys.is_empty() {
             return Vec::new();
         }
+        let mut cmds = if self.layers[i].drone { self.start_drone(i, at) } else { Vec::new() };
         let l = &self.layers[i];
         let (slot, roll) = (l.slot, l.roll);
-        let p = l.preset();
+        let play = if self.chordal(i, row) { l.play } else { ChordPlay::Together };
+        let power = l.chord == ChordKind::Power;
         let vel = if accent { ACCENT } else { SOFT };
-        let mut cmds = Vec::new();
-        let strummed = row == Row::Number && matches!(p.chords, Chords::Strum | Chords::Power);
-        if strummed {
-            // A chord played again soon after strums the other way, as a player's hand goes down and up.
-            let down = match self.strum {
-                Some((k, when, was_down)) if k == index && at.saturating_duration_since(when).as_secs_f32() < 0.6 => !was_down,
-                _ => true,
-            };
-            self.strum = Some((index, at, down));
-            let gap = if p.chords == Chords::Power { STRUM * 0.5 } else if down { STRUM } else { STRUM * 0.75 };
-            let n = keys.len();
-            for (k, &key) in keys.iter().enumerate() {
-                let order = if down { k } else { n - 1 - k };
-                let v = if down { vel } else { vel * 0.85 };
-                cmds.push(Cmd::On { layer: slot, key, vel: v, at, after: order as f32 * gap, roll: 0 });
+        let n = keys.len();
+        match play {
+            ChordPlay::Strum => {
+                // A chord played again soon after strums the other way, as a player's hand goes down and up.
+                let down = match self.strum {
+                    Some((k, when, was_down)) if k == index && at.saturating_duration_since(when).as_secs_f32() < 0.6 => !was_down,
+                    _ => true,
+                };
+                self.strum = Some((index, at, down));
+                let gap = if power { STRUM * 0.5 } else if down { STRUM } else { STRUM * 0.75 };
+                for (k, &key) in keys.iter().enumerate() {
+                    let order = if down { k } else { n - 1 - k };
+                    let v = if down { vel } else { vel * 0.85 };
+                    cmds.push(Cmd::On { layer: slot, key, vel: v, at, after: order as f32 * gap, roll: 0.0 });
+                }
             }
-        } else {
-            for &key in &keys {
-                cmds.push(Cmd::On { layer: slot, key, vel, at, after: 0.0, roll });
+            ChordPlay::Arp8 | ChordPlay::Arp16 => {
+                // Each note on its step, and again every time round: the whole chord takes `n` steps.
+                let rate = play.rate();
+                let step = 60.0 / self.tempo.max(20.0) / rate;
+                for (k, &key) in keys.iter().enumerate() {
+                    let v = if k == 0 { vel } else { vel * 0.88 };
+                    cmds.push(Cmd::On { layer: slot, key, vel: v, at, after: k as f32 * step, roll: rate / n as f32 });
+                }
+            }
+            ChordPlay::Together => {
+                for &key in &keys {
+                    cmds.push(Cmd::On { layer: slot, key, vel, at, after: 0.0, roll: f32::from(roll) });
+                }
             }
         }
-        self.held.push(Held { row, index, slot, keys });
+        let arp = play.rate() > 0.0;
+        self.held.push(Held { row, index, slot, keys, arp });
         cmds
     }
 
-    /// A key goes up: its notes stop.
+    /// A key of layer `slot` that a key still held or the drone holds down.
+    fn held_elsewhere(&self, slot: u8, key: u8) -> bool {
+        self.held.iter().any(|h| h.slot == slot && h.keys.contains(&key)) || self.drones.iter().any(|d| d.0 == slot && d.1.contains(&key))
+    }
+
+    /// A key goes up: its notes stop (those another key or the drone still holds go on; an arpeggio's notes still to
+    /// come are dropped).
     pub fn release(&mut self, row: Row, index: usize, at: Instant) -> Vec<Cmd> {
         let Some(k) = self.held.iter().position(|h| h.row == row && h.index == index) else { return Vec::new() };
         let h = self.held.remove(k);
-        h.keys.iter().map(|&key| Cmd::Off { layer: h.slot, key, at, after: 0.0 }).collect()
+        h.keys
+            .iter()
+            .filter(|&&key| !self.held_elsewhere(h.slot, key))
+            .map(|&key| if h.arp { Cmd::Cut { layer: h.slot, key, at } } else { Cmd::Off { layer: h.slot, key, at, after: 0.0 } })
+            .collect()
     }
 
-    /// Every key up (the window lost the keyboard).
+    /// Every key up and every drone stopped (the window lost the keyboard, Esc).
     pub fn release_all(&mut self, at: Instant) -> Vec<Cmd> {
         let held = std::mem::take(&mut self.held);
-        held.iter().flat_map(|h| h.keys.iter().map(move |&key| Cmd::Off { layer: h.slot, key, at, after: 0.0 })).collect()
+        let drones = std::mem::take(&mut self.drones);
+        let mut cmds: Vec<Cmd> = held.iter().flat_map(|h| h.keys.iter().map(move |&key| Cmd::Cut { layer: h.slot, key, at })).collect();
+        cmds.extend(drones.iter().flat_map(|(slot, keys)| keys.iter().map(move |&key| Cmd::Off { layer: *slot, key, at, after: 0.0 })));
+        cmds
+    }
+
+    // Drones.
+
+    /// The keys of layer `i`'s drone: the key's root an octave and two octaves under where its home row starts (as a
+    /// bagpipe's drones sit under its chanter).
+    pub fn drone_keys(&self, i: usize) -> Vec<u8> {
+        let b = self.place(i).base();
+        [b - 24, b - 12].into_iter().filter_map(music::key).collect()
+    }
+
+    /// Layer `i`'s drone sounds.
+    pub fn droning(&self, i: usize) -> bool {
+        self.layers.get(i).is_some_and(|l| self.drones.iter().any(|d| d.0 == l.slot))
+    }
+
+    /// Starts layer `i`'s drone (if it can drone and is not droning yet).
+    fn start_drone(&mut self, i: usize, at: Instant) -> Vec<Cmd> {
+        if !self.layers[i].can_drone() || self.droning(i) {
+            return Vec::new();
+        }
+        let keys = self.drone_keys(i);
+        let slot = self.layers[i].slot;
+        let cmds = keys.iter().map(|&key| Cmd::On { layer: slot, key, vel: DRONE_VEL, at, after: 0.0, roll: 0.0 }).collect();
+        self.drones.push((slot, keys));
+        cmds
+    }
+
+    /// Stops layer `slot`'s drone (a key held that plays one of its notes goes on).
+    fn stop_drone(&mut self, slot: u8, at: Instant) -> Vec<Cmd> {
+        let Some(k) = self.drones.iter().position(|d| d.0 == slot) else { return Vec::new() };
+        let (_, keys) = self.drones.remove(k);
+        keys.iter().filter(|&&key| !self.held_elsewhere(slot, key)).map(|&key| Cmd::Off { layer: slot, key, at, after: 0.0 }).collect()
+    }
+
+    /// The current layer's Drone switch: on starts the drone now, off stops it.
+    pub fn toggle_drone(&mut self, at: Instant) -> Vec<Cmd> {
+        let i = self.current.min(self.layers.len() - 1);
+        let l = &mut self.layers[i];
+        l.drone = !l.drone;
+        if l.drone {
+            self.start_drone(i, at)
+        } else {
+            let slot = l.slot;
+            self.stop_drone(slot, at)
+        }
+    }
+
+    /// The drones sounding move to the key's root as it is now (the key or a layer's octave changed).
+    pub fn redrone(&mut self, at: Instant) -> Vec<Cmd> {
+        let mut cmds = Vec::new();
+        for i in 0..self.layers.len() {
+            if self.droning(i) && self.drone_keys(i) != self.drones.iter().find(|d| d.0 == self.layers[i].slot).map(|d| d.1.clone()).unwrap_or_default() {
+                cmds.extend(self.stop_drone(self.layers[i].slot, at));
+                cmds.extend(self.start_drone(i, at));
+            }
+        }
+        cmds
+    }
+
+    /// A take on layer `slot` begins at `tick` with the drone sounding: the drone's notes are recorded from there, as
+    /// if their keys went down then.
+    pub fn record_drone(&mut self, slot: u8, tick: f64) {
+        let Some(keys) = self.drones.iter().find(|d| d.0 == slot).map(|d| d.1.clone()) else { return };
+        for key in keys {
+            self.open.retain(|o| !(o.slot == slot && o.key == key));
+            self.open.push(Open { slot, key, tick: tick.max(0.0), vel: DRONE_VEL });
+        }
     }
 
     /// The keys held down now, by row and place.
@@ -487,18 +699,34 @@ impl Session {
         self.open.clear();
     }
 
-    /// Recording stops at `tick`: the notes still held end there.
+    /// Recording stops at `tick`: the notes still held end there, and a drone still sounding drones through the whole
+    /// loop (it goes on sounding: the loop leaves the keys the player holds alone, so the two hold it together).
     pub fn take_ends(&mut self, tick: f64) -> Vec<Cmd> {
-        let open = std::mem::take(&mut self.open);
-        let mut cmds = Vec::new();
-        for o in open {
-            let end = if tick > o.tick { tick } else { f64::from(self.loop_ticks()) };
-            if self.add(o.slot, o.key, o.vel, o.tick, end) {
-                cmds.extend(self.notes_cmd(o.slot));
+        let mut open = std::mem::take(&mut self.open);
+        let mut changed: Vec<u8> = Vec::new();
+        if let Some((slot, saved)) = self.take.take() {
+            let drone = self.drones.iter().find(|d| d.0 == slot).map(|d| d.1.clone());
+            if let (Some(keys), Some(i)) = (drone, self.by_slot(slot)) {
+                let len = self.loop_ticks();
+                let l = &mut self.layers[i];
+                if !saved {
+                    l.undo.push(l.notes.clone());
+                }
+                l.notes.retain(|n| !keys.contains(&n.key));
+                for &key in keys.iter().rev() {
+                    l.notes.insert(0, Note { start: 0, len, key, vel: DRONE_VEL });
+                }
+                open.retain(|o| !(o.slot == slot && keys.contains(&o.key)));
+                changed.push(slot);
             }
         }
-        self.take = None;
-        cmds
+        for o in open {
+            let end = if tick > o.tick { tick } else { f64::from(self.loop_ticks()) };
+            if self.add(o.slot, o.key, o.vel, o.tick, end) && !changed.contains(&o.slot) {
+                changed.push(o.slot);
+            }
+        }
+        changed.iter().flat_map(|&slot| self.notes_cmd(slot)).collect()
     }
 
     /// Adds a recorded note to layer `slot`: snapped, made a little human, and with a breath before it if it starts a
@@ -747,6 +975,137 @@ mod tests {
         assert_eq!(s.scale.id, "dorian");
         assert_eq!(s.root, 4);
         assert!((s.tempo - 64.0).abs() < 1e-3);
+    }
+
+    fn keys(cmds: &[Cmd]) -> Vec<u8> {
+        ons(cmds).iter().map(|x| x.0).collect()
+    }
+
+    fn offs(cmds: &[Cmd]) -> Vec<u8> {
+        cmds.iter()
+            .filter_map(|c| match c {
+                Cmd::Off { key, .. } | Cmd::Cut { key, .. } => Some(*key),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn chord_keys_play_the_keys_chords_on_every_row() {
+        let mut s = session_with("piano-grand");
+        assert_eq!(s.keys_of(0, Row::Home, 0), vec![60], "off: one note");
+        s.layers[0].chord_keys = true;
+        assert_eq!(s.keys_of(0, Row::Home, 0), vec![48, 60, 64, 67]);
+        assert_eq!(s.label(0, Row::Home, 0), "C");
+        assert_eq!(s.label(0, Row::Home, 1), "Dm");
+        assert_eq!(s.label(0, Row::Top, 0), "C");
+        assert!(s.keys_of(0, Row::Top, 0).last() > s.keys_of(0, Row::Home, 0).last(), "the row above is higher");
+        s.layers[0].chord = ChordKind::Seventh;
+        assert_eq!(s.label(0, Row::Home, 4), "G7");
+        // In A minor the same keys play its chords.
+        s.root = 9;
+        s.scale = music::scale("minor");
+        s.layers[0].chord = ChordKind::Triad;
+        assert_eq!(s.label(0, Row::Home, 0), "Am");
+        // A flute plays one note at a time: its chord keys stay single notes.
+        let mut f = session_with("flute");
+        f.layers[0].chord_keys = true;
+        assert!(!f.chordal(0, Row::Home));
+        assert_eq!(f.keys_of(0, Row::Home, 0).len(), 1);
+    }
+
+    #[test]
+    fn an_arpeggio_steps_through_the_chord_and_stops_when_let_go() {
+        let mut s = session_with("piano-grand");
+        s.tempo = 120.0;
+        s.layers[0].chord_keys = true;
+        s.layers[0].play = ChordPlay::Arp16;
+        let now = Instant::now();
+        let c = s.press(Row::Home, 0, false, now);
+        let steps: Vec<f32> = ons(&c).iter().map(|x| x.1).collect();
+        assert_eq!(steps, vec![0.0, 0.125, 0.25, 0.375], "sixteenths at 120");
+        assert!(c.iter().all(|c| matches!(c, Cmd::On { roll, .. } if (*roll - 1.0).abs() < 1e-6)), "each note comes round once a beat");
+        let up = s.release(Row::Home, 0, now);
+        assert_eq!(up.len(), 4);
+        assert!(up.iter().all(|c| matches!(c, Cmd::Cut { .. })), "the notes to come are dropped");
+    }
+
+    #[test]
+    fn a_note_two_keys_share_goes_on_until_both_are_up() {
+        let mut s = session_with("piano-grand");
+        s.layers[0].chord_keys = true;
+        let now = Instant::now();
+        s.press(Row::Home, 0, false, now);
+        assert_eq!(keys(&s.press(Row::Home, 2, false, now)), vec![52, 64, 67, 71]);
+        assert_eq!(offs(&s.release(Row::Home, 0, now)), vec![48, 60], "E and G go on under the E minor chord");
+        assert_eq!(offs(&s.release(Row::Home, 2, now)), vec![52, 64, 67, 71]);
+    }
+
+    #[test]
+    fn bagpipes_drone_from_the_first_key_until_the_drone_stops() {
+        let mut s = session_with("bagpipes-highland");
+        assert!(s.layers[0].drone && s.layers[0].can_drone());
+        let now = Instant::now();
+        let c = s.press(Row::Home, 0, false, now);
+        assert_eq!(keys(&c), vec![36, 48, 60], "two drones under the tune");
+        assert!(s.droning(0));
+        assert_eq!(offs(&s.release(Row::Home, 0, now)), vec![60], "the drones go on");
+        assert!(keys(&s.press(Row::Home, 1, false, now)) == vec![62], "already droning");
+        s.release(Row::Home, 1, now);
+        // A new key moves the drone with it.
+        s.root = 2;
+        let moved = s.redrone(now);
+        assert_eq!(offs(&moved), vec![36, 48]);
+        assert_eq!(keys(&moved), vec![38, 50]);
+        // The switch stops it, and Esc does too.
+        assert_eq!(offs(&s.toggle_drone(now)), vec![38, 50]);
+        assert!(!s.droning(0));
+        assert_eq!(keys(&s.toggle_drone(now)), vec![38, 50]);
+        assert_eq!(offs(&s.release_all(now)), vec![38, 50]);
+        assert!(!s.droning(0));
+        // A piano can drone too, once its switch is on; a flute cannot.
+        let mut p = session_with("piano-grand");
+        assert!(!p.layers[0].drone);
+        assert_eq!(keys(&p.toggle_drone(now)), vec![36, 48]);
+        let mut f = session_with("flute");
+        assert!(f.toggle_drone(now).is_empty());
+    }
+
+    #[test]
+    fn a_drone_recorded_in_a_take_drones_through_the_loop() {
+        let mut s = session_with("bagpipes-highland");
+        let now = Instant::now();
+        s.toggle_drone(now);
+        s.toggle_drone(now);
+        assert!(s.droning(0));
+        let slot = s.layers[0].slot;
+        s.take_begins(slot);
+        s.record_drone(slot, 0.0);
+        s.take_ends(200.0);
+        let len = s.loop_ticks();
+        let drone: Vec<(u8, u32, u32)> = s.layers[0].notes.iter().map(|n| (n.key, n.start, n.len)).collect();
+        assert_eq!(drone, vec![(36, 0, len), (48, 0, len)]);
+        assert!(s.droning(0), "and goes on sounding");
+        s.undo();
+        assert!(s.layers[0].notes.is_empty(), "undo takes it back");
+    }
+
+    #[test]
+    fn a_new_instrument_plays_its_chords_its_own_way() {
+        let mut s = session_with("piano-grand");
+        assert_eq!(s.layers[0].play, ChordPlay::Together);
+        s.set_preset(0, catalog::find("acoustic-steel").unwrap());
+        assert_eq!(s.layers[0].play, ChordPlay::Strum);
+        s.set_preset(0, catalog::find("electric-metal").unwrap());
+        assert_eq!(s.layers[0].chord, ChordKind::Power);
+        s.set_preset(0, catalog::find("piano-grand").unwrap());
+        assert_eq!((s.layers[0].chord, s.layers[0].play), (ChordKind::Triad, ChordPlay::Together));
+        // A strummed chord key on the row above sounds an octave up.
+        let mut g = session_with("acoustic-steel");
+        g.layers[0].chord_keys = true;
+        let home = g.keys_of(0, Row::Home, 0);
+        let top = g.keys_of(0, Row::Top, 0);
+        assert_eq!(top, home.iter().map(|k| k + 12).collect::<Vec<_>>());
     }
 
     #[test]

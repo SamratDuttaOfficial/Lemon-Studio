@@ -3,8 +3,8 @@
 // This file is part of Lemon Studio: https://github.com/ItsAlphaNeon/Lemon-Studio
 
 //! The Lemon Jam window (`crate::jam_win`): the instruments and the styles on the left; on the right the key and the
-//! time, the keyboard as it plays now, the loop's buttons and the layers. Every control says what it does in its
-//! tooltip, with its key where it has one.
+//! time, the chords and the drone, the keyboard as it plays now, the loop's buttons and the layers. Every control says
+//! what it does in its tooltip, with its key where it has one.
 // Lemon: ui/lemon-design.md
 
 use std::borrow::Cow;
@@ -19,9 +19,10 @@ use crate::icons::{self, Icon};
 use crate::jam_win::{self as jw, JamAct, Menu, Slider, ROWS};
 use lemon_jam::catalog::{self, Group};
 use lemon_jam::music::{self, Row};
+use lemon_jam::session::ChordPlay;
 use lemon_jam::styles::{Kind, Style, STYLES};
 
-pub const SIZE: (f32, f32) = (960.0, 624.0);
+pub const SIZE: (f32, f32) = (960.0, 664.0);
 
 pub fn rect(s: &State) -> Rect {
     Rect::new(s.jam.pos.0, s.jam.pos.1, SIZE.0, SIZE.1)
@@ -239,19 +240,20 @@ pub fn paint(ui: &mut Ui, s: &State, _f: &FrameInfo) {
 
     sounds(ui, s, x0, y0);
     key_and_time(ui, s, x0, y0);
+    chords(ui, s, x0, y0);
     keyboard(ui, s, x0, y0);
     transport(ui, s, x0, y0);
     layers(ui, s, x0, y0);
-    let help = "Shift louder  \u{b7}  Space play  \u{b7}  Enter record  \u{b7}  Up/Down octave  \u{b7}  Left/Right sound  \u{b7}  Tab layer  \u{b7}  Esc stop";
+    let help = "Shift louder  \u{b7}  ` chords  \u{b7}  \\ drone  \u{b7}  Space play  \u{b7}  Enter record  \u{b7}  Up/Down octave  \u{b7}  Left/Right sound  \u{b7}  Tab layer  \u{b7}  Esc stop";
     let f = Font::new(12);
-    clipped(ui, f, x0 + 302.0, y0 + 609.0, 646.0, t.text_dim, help);
+    clipped(ui, f, x0 + 302.0, y0 + 649.0, 646.0, t.text_dim, help);
 }
 
 /// The left side: the instruments (families, instruments, presets and the layer's sound) or the styles.
 fn sounds(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(x0 + x, y0 + y, w, h);
     let j = &s.jam;
-    card(ui, at(8.0, 36.0, 280.0, 580.0));
+    card(ui, at(8.0, 36.0, 280.0, 620.0));
     pill(ui, at(14.0, 42.0, 132.0, 24.0), JamAct::Tab(false), "Instruments", "Instruments: pick what the keys play, and how it sounds", !j.styles);
     pill(ui, at(150.0, 42.0, 132.0, 24.0), JamAct::Tab(true), "Styles", "Styles: set the jam up like a band, a composer or a genre: its instruments, tempo, key and scale", j.styles);
     if j.styles {
@@ -291,21 +293,21 @@ fn instruments(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
         let hint = format!("{} \u{2013} {}: {}. Click to play it on layer {n} (Left and Right step through the presets)", pr.instrument, pr.name, pr.hint);
         row_button(ui, r, JamAct::Preset(p as u16), pr.name, hint, p == cur.preset, false);
     }
-    caption(ui, x0 + 16.0, y0 + 503.0, &format!("LAYER {n}'S SOUND"));
-    let tr = at(14.0, 513.0, 268.0, 22.0);
+    caption(ui, x0 + 16.0, y0 + 543.0, &format!("LAYER {n}'S SOUND"));
+    let tr = at(14.0, 553.0, 268.0, 22.0);
     if j.strummed() {
         let tu = music::tuning(cur.tuning);
-        let hint = format!("Tuning: {}. The number row's chords are played on these strings. Click to pick another tuning", tu.name);
+        let hint = format!("Tuning: {}. The chords (the number row's, and every key's with chords on) are played on these strings. Click to pick another tuning", tu.name);
         combo(ui, tr, JamAct::Menu(Menu::Tuning), &format!("Tuning: {}", tu.name), hint, true);
     } else {
         combo(ui, tr, JamAct::Menu(Menu::Tuning), "Tuning", "Tuning: for guitars, ukulele, mandolin and banjo, whose chords are strummed across their strings", false);
     }
     let m = |sl: Slider| sl.value(s);
     let sliders = [
-        (Slider::Tone, "Tone", "Tone: darker to the left, brighter to the right of the preset's sound. Drag to change, the middle is the preset's", 14.0, 541.0),
-        (Slider::Space, "Space", "Space: less or more room (reverb) than the preset has. Drag to change, the middle is the preset's", 150.0, 541.0),
-        (Slider::Echo, "Echo", "Echo: less or more echo (delay, in time with the tempo) than the preset has. Drag to change", 14.0, 569.0),
-        (Slider::Drive, "Drive", "Drive: cleaner or dirtier than the preset: from clean to crunch to fuzz. Drag to change", 150.0, 569.0),
+        (Slider::Tone, "Tone", "Tone: darker to the left, brighter to the right of the preset's sound. Drag to change, the middle is the preset's", 14.0, 581.0),
+        (Slider::Space, "Space", "Space: less or more room (reverb) than the preset has. Drag to change, the middle is the preset's", 150.0, 581.0),
+        (Slider::Echo, "Echo", "Echo: less or more echo (delay, in time with the tempo) than the preset has. Drag to change", 14.0, 609.0),
+        (Slider::Drive, "Drive", "Drive: cleaner or dirtier than the preset: from clean to crunch to fuzz. Drag to change", 150.0, 609.0),
     ];
     for (sl, name, hint, x, y) in sliders {
         let v = m(sl);
@@ -342,7 +344,7 @@ fn styles(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     let note = "Styles set up instruments, tempo, key and scale for a general feel of the music. They are not made or approved by the artists named.";
     let f = Font::new(12);
     let lines = super::wrap(ui.c, f, note, 262.0);
-    let top = 612.0 - lines.len() as f32 * 16.0;
+    let top = 652.0 - lines.len() as f32 * 16.0;
     for (k, l) in lines.iter().enumerate() {
         ui.c.text(f, x0 + 16.0, y0 + top + k as f32 * 16.0, t.text_dim, l);
     }
@@ -423,12 +425,65 @@ fn key_and_time(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     combo(ui, at(856.0, 97.0, 88.0, 22.0), JamAct::Menu(Menu::Repeat), &jw::repeat_text(roll), hint, true);
 }
 
+/// The current layer's chords: on every key or the number row only, which chords, how they play, and its drone.
+fn chords(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
+    let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(x0 + x, y0 + y, w, h);
+    let ses = &s.jam.session;
+    let l = ses.layer();
+    let p = l.preset();
+    card(ui, at(296.0, 130.0, 656.0, 34.0));
+    caption(ui, x0 + 306.0, y0 + 147.0, "CHORDS");
+    let can = l.plays_chords();
+    let keys = at(358.0, 136.0, 152.0, 22.0);
+    let hint = if !can {
+        jw::no_chords(p)
+    } else if l.chord_keys {
+        "Chords on every key: on. Each letter key plays a chord of the key: the home row from the key's own chord (A), the row above \
+         an octave up, the row below an octave down. Click (or press `) to play single notes again"
+            .to_string()
+    } else {
+        "Chords on every key: off, so the letter keys play single notes and the number row chords. Click (or press `) to make every \
+         letter key play a chord of the key, all in key so nothing clashes. Try A, G, H, F: chords 1, 5, 6, 4"
+            .to_string()
+    };
+    button(ui, keys, JamAct::ChordKeys, hint, Face::Text("Chords on every key"), can && l.chord_keys, can);
+    caption(ui, x0 + 520.0, y0 + 147.0, "TYPE");
+    let hint = if can { format!("Chords: {} \u{2013} {}. Click to pick another kind", l.chord.name(), l.chord.hint()) } else { jw::no_chords(p) };
+    combo(ui, at(552.0, 136.0, 108.0, 22.0), JamAct::Menu(Menu::Chord), if can { l.chord.name() } else { "\u{2013}" }, hint, can);
+    caption(ui, x0 + 670.0, y0 + 147.0, "PLAY");
+    let hint = if can { format!("How chords play: {} \u{2013} {}. Click to pick another way", l.play.name(), l.play.hint()) } else { jw::no_chords(p) };
+    combo(ui, at(702.0, 136.0, 124.0, 22.0), JamAct::Menu(Menu::Play), if can { l.play.name() } else { "\u{2013}" }, hint, can);
+    let root = music::NOTE_NAMES[usize::from(ses.root % 12)];
+    let drone = l.can_drone();
+    let droning = ses.droning(ses.current);
+    let hint = if !drone {
+        jw::no_drone(p)
+    } else if droning {
+        format!("Drone on: a low {root}, the key's root, sounds under what you play. Click (or press \\) to stop it; Esc silences it until your next key")
+    } else if l.drone {
+        format!("Drone on: a low {root}, the key's root, starts with your first key and sounds under what you play. Click (or press \\) to turn it off")
+    } else {
+        format!("Drone: a low {root}, the key's root, that goes on under what you play, as with bagpipes or an Indian tanpura. Each layer has its own. Click (or press \\) to start it")
+    };
+    button(ui, at(836.0, 136.0, 108.0, 22.0), JamAct::Drone, hint, Face::Text("Drone"), drone && l.drone, drone);
+}
+
+/// How a layer's chords are played, as the keyboard's rows say it.
+fn played(p: ChordPlay) -> &'static str {
+    match p {
+        ChordPlay::Together => "all at once",
+        ChordPlay::Strum => "strummed (play a chord again quickly to strum back up)",
+        ChordPlay::Arp8 => "as arpeggios in eighth notes",
+        ChordPlay::Arp16 => "as arpeggios in sixteenth notes",
+    }
+}
+
 /// The keyboard as the current layer plays it now: each key with its letter and what it plays.
 fn keyboard(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     let t = ui.t;
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(x0 + x, y0 + y, w, h);
     let ses = &s.jam.session;
-    card(ui, at(296.0, 130.0, 656.0, 212.0));
+    card(ui, at(296.0, 170.0, 656.0, 212.0));
     let i = ses.current.min(ses.layers.len() - 1);
     let preset = ses.layer().preset();
     let drums = preset.is_drums();
@@ -443,21 +498,32 @@ fn keyboard(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
             ("Hand drums", "Z to /: hand drums and percussion (congas, bongos, claves, triangle...)".to_string()),
         ]
     } else {
+        let layer = ses.layer();
+        let kind = layer.chord.name().to_lowercase();
         let chords = match preset.chords {
-            catalog::Chords::Strum => "1 to =: the scale's chords, strummed across the strings; press a chord again quickly to strum up",
-            catalog::Chords::Power => "1 to =: power chords (root, fifth, octave) on the low strings",
-            catalog::Chords::Root => "1 to =: the root of each of the scale's chords, an octave up (an instrument that plays one note at a time)",
-            catalog::Chords::Block => "1 to =: the scale's chords",
+            catalog::Chords::Root => "1 to =: the root of each of the scale's chords, an octave up (an instrument that plays one note at a time)".to_string(),
+            _ => format!("1 to =: the scale's chords ({kind}), {}", played(layer.play)),
         };
-        [
-            ("Chords", chords.to_string()),
-            ("Octave up", "Q to ]: the scale an octave higher".to_string()),
-            ("Home row", "A to ': the scale from its root. Rest your fingers here and play with both hands".to_string()),
-            ("Octave down", "Z to /: the scale an octave lower".to_string()),
-        ]
+        if ses.chordal(i, Row::Home) {
+            [
+                ("Chords", chords),
+                ("Chords up", format!("Q to ]: the scale's chords ({kind}) an octave higher")),
+                ("Home chords", format!("A to ': a chord ({kind}) on every note of the scale, from the key's own chord. Try A, G, H, F")),
+                ("Chords low", format!("Z to /: the scale's chords ({kind}) an octave lower")),
+            ]
+        } else {
+            [
+                ("Chords", chords),
+                ("Octave up", "Q to ]: the scale an octave higher".to_string()),
+                ("Home row", "A to ': the scale from its root. Rest your fingers here and play with both hands".to_string()),
+                ("Octave down", "Z to /: the scale an octave lower".to_string()),
+            ]
+        }
     };
+    let steps = ses.scale.steps.len().max(1);
     for (ri, &row) in ROWS.iter().enumerate() {
-        let y = 136.0 + ri as f32 * 51.0;
+        let y = 176.0 + ri as f32 * 51.0;
+        let chordal = !drums && ses.chordal(i, row);
         for k in 0..music::row_len(row) {
             let r = at(306.0 + offsets[ri] + k as f32 * 46.0, y, 42.0, 46.0);
             let cap = jw::key_cap(row, k as u8);
@@ -470,12 +536,16 @@ fn keyboard(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
             }
             let name = ses.label(i, row, k);
             let on = held.contains(&(row, k));
-            let tonic = !drums && row != Row::Number && keys[0] % 12 == ses.root % 12;
+            // The key's own note, or its own chord.
+            let tonic = !drums && if chordal { k % steps == 0 } else { row != Row::Number && keys[0] % 12 == ses.root % 12 };
             let hint = if drums {
                 format!("{name} \u{2013} press {cap} to play it (Shift: louder)")
-            } else if row == Row::Number {
+            } else if chordal {
                 let notes: Vec<String> = keys.iter().map(|&k| music::key_name(k)).collect();
-                format!("{name} chord ({}) \u{2013} press {cap} to play it (Shift: louder)", notes.join(" "))
+                let own = if tonic { ", the key's own chord" } else { "" };
+                format!("{name} chord ({}){own} \u{2013} press {cap} to play it (Shift: louder)", notes.join(" "))
+            } else if row == Row::Number {
+                format!("{name}, the root of the scale's {} chord \u{2013} press {cap} to play it (Shift: louder)", ses.place(i).chord_name(k))
             } else if tonic {
                 format!("{name}, the key's root \u{2013} press {cap} to play it (Shift: louder)")
             } else {
@@ -544,9 +614,9 @@ fn transport(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     let n = ses.current + 1;
     let (playing, rec, counting) = (j.playing(), j.recording(), j.counting());
     let (play_hint, play_face) = if playing { ("Stop the loop (Space)", Face::Both(Icon::Stop, "Stop")) } else { ("Play the loop from its start, with every layer (Space)", Face::Both(Icon::Play, "Play")) };
-    button(ui, at(296.0, 348.0, 96.0, 34.0), JamAct::Play, play_hint, play_face, playing && !rec, true);
+    button(ui, at(296.0, 388.0, 96.0, 34.0), JamAct::Play, play_hint, play_face, playing && !rec, true);
     // Record: red while it records.
-    let rr = at(396.0, 348.0, 110.0, 34.0);
+    let rr = at(396.0, 388.0, 110.0, 34.0);
     let hint = if rec {
         "Stop recording (Enter); what you played stays".to_string()
     } else if playing {
@@ -572,12 +642,12 @@ fn transport(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     label(ui, f, x + 18.0, rr.cy(), false, ink, text);
     let layer = ses.layer();
     let undo = !layer.undo.is_empty();
-    button(ui, at(510.0, 348.0, 72.0, 34.0), JamAct::Undo, if undo { "Take back the last recording on this layer (Backspace)" } else { "Nothing to take back on this layer yet" }, Face::Both(Icon::Undo, "Undo"), false, undo);
+    button(ui, at(510.0, 388.0, 72.0, 34.0), JamAct::Undo, if undo { "Take back the last recording on this layer (Backspace)" } else { "Nothing to take back on this layer yet" }, Face::Both(Icon::Undo, "Undo"), false, undo);
     let has = !layer.notes.is_empty();
     let clear = if has { format!("Clear layer {n}'s notes (Undo brings them back)") } else { format!("Layer {n} has no notes to clear") };
-    button(ui, at(586.0, 348.0, 72.0, 34.0), JamAct::Clear, clear, Face::Both(Icon::Delete, "Clear"), false, has);
+    button(ui, at(586.0, 388.0, 72.0, 34.0), JamAct::Clear, clear, Face::Both(Icon::Delete, "Clear"), false, has);
     // The loop: its bars and beats, where it is, and the level.
-    let lr = at(664.0, 350.0, 144.0, 30.0);
+    let lr = at(664.0, 390.0, 144.0, 30.0);
     let loop_ticks = f64::from(ses.loop_ticks());
     let pos = j.position();
     let place = match pos {
@@ -623,7 +693,7 @@ fn transport(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     } else {
         "Record something first: Add to song puts the layers you recorded (and hear) on the playlist"
     };
-    button(ui, at(814.0, 348.0, 138.0, 34.0), JamAct::AddToSong, hint, Face::Both(Icon::Playlist, "Add to song"), can, can);
+    button(ui, at(814.0, 388.0, 138.0, 34.0), JamAct::AddToSong, hint, Face::Both(Icon::Playlist, "Add to song"), can, can);
 }
 
 /// The layers: which one the keys play, what each recorded, and their mute, solo, level and remove buttons.
@@ -632,22 +702,22 @@ fn layers(ui: &mut Ui, s: &State, x0: f32, y0: f32) {
     let at = |x: f32, y: f32, w: f32, h: f32| Rect::new(x0 + x, y0 + y, w, h);
     let j = &s.jam;
     let ses = &j.session;
-    card(ui, at(296.0, 390.0, 656.0, 206.0));
-    caption(ui, x0 + 306.0, y0 + 403.0, "LAYERS");
+    card(ui, at(296.0, 430.0, 656.0, 206.0));
+    caption(ui, x0 + 306.0, y0 + 443.0, "LAYERS");
     let count = ses.layers.len();
     let max = lemon_jam::jam::MAX_LAYERS;
-    label(ui, Font::new(12), x0 + 356.0, y0 + 403.0, false, t.text_dim, &format!("{count} of {max}  \u{b7}  the keys play the lit one (Tab moves to the next)"));
+    label(ui, Font::new(12), x0 + 356.0, y0 + 443.0, false, t.text_dim, &format!("{count} of {max}  \u{b7}  the keys play the lit one (Tab moves to the next)"));
     let add = if count < max {
         format!("Add a layer: another instrument to play over the loop (up to {max}). It starts with this layer's sound; pick another on the left")
     } else {
         format!("A jam has at most {max} layers")
     };
-    button(ui, at(852.0, 393.0, 92.0, 21.0), JamAct::AddLayer, add, Face::Both(Icon::Plus, "Add layer"), false, count < max);
+    button(ui, at(852.0, 433.0, 92.0, 21.0), JamAct::AddLayer, add, Face::Both(Icon::Plus, "Add layer"), false, count < max);
     let lit = lit(ui);
     let loop_ticks = ses.loop_ticks().max(1) as f32;
     let pos = j.position().filter(|p| *p >= 0.0);
     for (i, l) in ses.layers.iter().enumerate() {
-        let y = 418.0 + i as f32 * 22.0;
+        let y = 458.0 + i as f32 * 22.0;
         let cur = i == ses.current;
         let heard = ses.heard(i);
         let p = l.preset();

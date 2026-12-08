@@ -513,6 +513,11 @@ impl Partial {
         im
     }
 
+    /// Struck again while it rings: `amp` more (a chain's link, a scraping tool catching).
+    pub fn strike(&mut self, amp: f32) {
+        self.im += amp;
+    }
+
     /// How loud it is now.
     pub fn level(&self) -> f32 {
         (self.re * self.re + self.im * self.im).sqrt()

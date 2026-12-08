@@ -8,7 +8,12 @@
 //! The keyboard rows play only the notes of the chosen scale, in order: the home row (A S D F G H J K L ; ') from the
 //! root of the chosen octave, the row above (Q W E R T ...) an octave higher, the row below (Z X C V B ...) an octave
 //! lower. The number row plays the scale's own chords (1 is the chord on the root, 2 on the second note, ...), so any
-//! key played with any other sounds right.
+//! key played with any other sounds right. With chord keys on, the letter rows play chords too: each key the chord
+//! built on its note.
+//!
+//! A chord is made of the scale's notes only (triads, sevenths, added ninths, suspended or power chords), so every chord
+//! of a key fits with every other. It is voiced as a pianist would: the root low, the other notes close together in one
+//! octave, so going from chord to chord the hand hardly moves.
 //!
 //! Keys are MIDI keys; octaves are named as Lemon Studio names them (key 60 is C5).
 
@@ -100,6 +105,47 @@ pub const ROW_LABELS: [&[&str]; 4] = [
     &["Z", "X", "C", "V", "B", "N", "M", ",", ".", "/"],
 ];
 
+/// The chords the chord keys play. Every one is made of the scale's own notes, so any of them fits with any other.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum ChordKind {
+    /// Three notes, every other note of the scale: the plain major and minor chords.
+    #[default]
+    Triad,
+    /// Four notes: a triad and the seventh above it.
+    Seventh,
+    /// A triad and the ninth (the scale's second, an octave up) where that is a whole step above the root.
+    Add9,
+    /// The third left out for the second or the fourth, where the fifth is pure (else a triad).
+    Sus,
+    /// The root, the fifth (where the scale has it pure) and the octave.
+    Power,
+}
+
+impl ChordKind {
+    pub const ALL: [ChordKind; 5] = [ChordKind::Triad, ChordKind::Seventh, ChordKind::Add9, ChordKind::Sus, ChordKind::Power];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            ChordKind::Triad => "Triads",
+            ChordKind::Seventh => "Sevenths",
+            ChordKind::Add9 => "Add nine",
+            ChordKind::Sus => "Suspended",
+            ChordKind::Power => "Power",
+        }
+    }
+
+    /// What they sound like, for a tooltip.
+    pub fn hint(self) -> &'static str {
+        match self {
+            ChordKind::Triad => "three notes: the plain major and minor chords of the key, the sound of most pop, rock and folk songs",
+            ChordKind::Seventh => "four notes: softer and jazzier, for lo-fi, neo-soul, jazz and bossa nova",
+            ChordKind::Add9 => "the plain chords with a sparkling ninth added: open and dreamy, for ballads and film music",
+            ChordKind::Sus => "the third swapped for the second or the fourth: open, floating and unresolved, for ambient and post-rock",
+            ChordKind::Power => "root and fifth only, neither happy nor sad: what rock and metal guitars play",
+        }
+    }
+}
+
 /// Where a player is: the scale, its root (0 = C .. 11 = B) and the octave the home row starts in.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Place {
@@ -164,18 +210,126 @@ impl Place {
         v.dedup();
         v
     }
+
+    /// Key `k` (any octave) is a note of the scale.
+    pub fn has(&self, k: i32) -> bool {
+        let pc = (k - i32::from(self.root)).rem_euclid(12);
+        self.scale.steps.iter().any(|&s| i32::from(s) == pc)
+    }
+
+    /// The chord of kind `kind` on scale degree `d` counted from key `base` (the key's root in some octave): its root,
+    /// a key, and its notes as semitones above the root (0 first). Only the scale's notes are used (a power chord's
+    /// fifth, a suspended chord's second or fourth only where the scale has them), so every chord fits the key. In the
+    /// chromatic scale, every root has the major chords.
+    pub fn chord_of(&self, base: i32, d: i32, kind: ChordKind) -> (i32, Vec<i32>) {
+        let root = self.degree(base, d);
+        let at = |k: i32| self.degree(base, d + k) - root;
+        let has = |s: i32| self.has(root + s);
+        let chromatic = self.scale.steps.len() >= 12;
+        let triad = if chromatic { vec![0, 4, 7] } else { vec![0, at(2), at(4)] };
+        let shape = match kind {
+            ChordKind::Triad => triad,
+            ChordKind::Seventh if chromatic => vec![0, 4, 7, 10],
+            ChordKind::Seventh => vec![0, at(2), at(4), at(6)],
+            ChordKind::Add9 => {
+                let mut v = triad;
+                if has(2) {
+                    v.push(14);
+                }
+                v
+            }
+            ChordKind::Sus if has(7) && has(2) => vec![0, 2, 7],
+            ChordKind::Sus if has(7) && has(5) => vec![0, 5, 7],
+            ChordKind::Sus => triad,
+            ChordKind::Power if has(7) => vec![0, 7, 12],
+            ChordKind::Power => vec![0, 12],
+        };
+        (root, shape)
+    }
+
+    /// The chord a key plays as a chord key: its root and notes (`chord_of`, on the key's own note) and the bottom of
+    /// the octave it is voiced in (`smooth`). The number row and the row below play the chords under the home row, the
+    /// row above over it; a row's keys past the scale's first octave play their chords an octave up.
+    pub fn chord_key(&self, row: Row, index: usize, kind: ChordKind) -> Option<(i32, Vec<i32>, i32)> {
+        if index >= row_len(row) {
+            return None;
+        }
+        let n = self.scale.steps.len() as i32;
+        let d = index as i32;
+        let base = self.base()
+            + match row {
+                Row::Number | Row::Bottom => -12,
+                Row::Home => 0,
+                Row::Top => 12,
+            };
+        let (root, shape) = self.chord_of(base, d, kind);
+        Some((root, shape, base + 12 * d.div_euclid(n)))
+    }
 }
 
-fn key(k: i32) -> Option<u8> {
+/// A key number as a MIDI key (`None` outside 1..=127).
+pub fn key(k: i32) -> Option<u8> {
     (1..=127).contains(&k).then_some(k as u8)
 }
 
-/// A chord's name from its notes: major, minor, diminished, augmented, suspended or a power chord, on the lowest note
-/// that makes one (so an inversion is named by its root).
+/// The lowest a chord's bass note goes (C2, about 65 Hz): lower, it rumbles more than it sounds.
+const LOWEST_BASS: i32 = 36;
+
+/// A chord as a pianist plays it: the root low as a bass note, the other notes close together in the octave from key
+/// `low` up (the root among them), so going from chord to chord the hand hardly moves. Low to high.
+pub fn smooth(root: i32, shape: &[i32], low: i32) -> Vec<u8> {
+    let place = |k: i32| low + (k - low).rem_euclid(12);
+    let mut v: Vec<i32> = shape.iter().map(|&s| place(root + s)).collect();
+    v.sort_unstable();
+    v.dedup();
+    let bass = place(root) - 12;
+    if bass >= LOWEST_BASS {
+        v.insert(0, bass);
+    }
+    v.into_iter().filter_map(key).collect()
+}
+
+/// Chord qualities by their notes above the root, the richer first.
+const QUALITIES: [(&[i32], &str); 18] = [
+    (&[0, 4, 7, 11], "maj7"),
+    (&[0, 3, 7, 10], "m7"),
+    (&[0, 4, 7, 10], "7"),
+    (&[0, 3, 6, 10], "m7b5"),
+    (&[0, 3, 6, 9], "dim7"),
+    (&[0, 3, 7, 11], "mMaj7"),
+    (&[0, 4, 8, 11], "maj7#5"),
+    (&[0, 4, 8, 10], "7#5"),
+    (&[0, 2, 4, 7], "add9"),
+    (&[0, 2, 3, 7], "madd9"),
+    (&[0, 2, 4, 9], "6/9"),
+    (&[0, 4, 7], ""),
+    (&[0, 3, 7], "m"),
+    (&[0, 3, 6], "dim"),
+    (&[0, 4, 8], "aug"),
+    (&[0, 2, 7], "sus2"),
+    (&[0, 5, 7], "sus4"),
+    (&[0, 7], "5"),
+];
+
+/// A chord's name from its notes: "C", "Dm", "Bdim", "Gsus4", "Am7", "Fmaj7", "Cadd9", "E5"... On the lowest note
+/// whose chord it is exactly; else, as a triad, on the lowest note that makes one (so an inversion is named by its root).
 pub fn chord_name(keys: &[u8]) -> String {
     let mut sorted: Vec<u8> = keys.to_vec();
     sorted.sort_unstable();
     let Some(&lowest) = sorted.first() else { return String::new() };
+    let exact = sorted.iter().find_map(|&root| {
+        let mut set = [false; 12];
+        for &k in keys {
+            set[usize::from((k + 12 - root % 12) % 12)] = true;
+        }
+        QUALITIES
+            .iter()
+            .find(|(notes, _)| set.iter().filter(|x| **x).count() == notes.len() && notes.iter().all(|&n| set[n as usize]))
+            .map(|(_, q)| format!("{}{q}", NOTE_NAMES[usize::from(root % 12)]))
+    });
+    if let Some(name) = exact {
+        return name;
+    }
     let quality = |root: u8| {
         let mut set = [false; 12];
         for &k in keys {
@@ -307,6 +461,54 @@ mod tests {
         // C E A is A minor over C; D G C is G suspended.
         assert_eq!(chord_name(&[48, 52, 57]), "Am");
         assert_eq!(chord_name(&[50, 55, 60]), "Gsus4");
+    }
+
+    #[test]
+    fn chord_keys_play_chords_of_the_key() {
+        let p = at("major", 0, 5);
+        let names = |kind: ChordKind| -> Vec<String> {
+            (0..7)
+                .map(|i| {
+                    let (root, shape, low) = p.chord_key(Row::Home, i, kind).unwrap();
+                    chord_name(&smooth(root, &shape, low))
+                })
+                .collect()
+        };
+        assert_eq!(names(ChordKind::Triad), ["C", "Dm", "Em", "F", "G", "Am", "Bdim"]);
+        assert_eq!(names(ChordKind::Seventh), ["Cmaj7", "Dm7", "Em7", "Fmaj7", "G7", "Am7", "Bm7b5"]);
+        // The ninth only where it is a whole step up (E and B have a half step: they stay triads).
+        assert_eq!(names(ChordKind::Add9), ["Cadd9", "Dmadd9", "Em", "Fadd9", "Gadd9", "Amadd9", "Bdim"]);
+        // The second where the fifth is pure, else the fourth; B has no pure fifth.
+        assert_eq!(names(ChordKind::Sus), ["Csus2", "Dsus2", "Esus4", "Fsus2", "Gsus2", "Asus2", "Bdim"]);
+        assert_eq!(names(ChordKind::Power)[..6], ["C5", "D5", "E5", "F5", "G5", "A5"]);
+        // Every note of every chord is in the scale.
+        for kind in ChordKind::ALL {
+            for row in [Row::Number, Row::Top, Row::Home, Row::Bottom] {
+                for i in 0..row_len(row) {
+                    let (root, shape, low) = p.chord_key(row, i, kind).unwrap();
+                    assert!(smooth(root, &shape, low).iter().all(|&k| p.has(i32::from(k))), "{kind:?} {row:?} {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn chords_are_voiced_close_over_their_root() {
+        let p = at("major", 0, 5);
+        // C: C3 under C4 E4 G4; G: G3 under D4 G4 B4 (the hand stays where it was).
+        let (root, shape, low) = p.chord_key(Row::Home, 0, ChordKind::Triad).unwrap();
+        assert_eq!(smooth(root, &shape, low), vec![48, 60, 64, 67]);
+        let (root, shape, low) = p.chord_key(Row::Home, 4, ChordKind::Triad).unwrap();
+        assert_eq!(smooth(root, &shape, low), vec![55, 62, 67, 71]);
+        // Past the scale's first octave, a row goes up an octave; the row above is an octave over the home row.
+        let (root, shape, low) = p.chord_key(Row::Home, 7, ChordKind::Triad).unwrap();
+        assert_eq!(smooth(root, &shape, low), vec![60, 72, 76, 79]);
+        let (root, shape, low) = p.chord_key(Row::Top, 0, ChordKind::Triad).unwrap();
+        assert_eq!(smooth(root, &shape, low), vec![60, 72, 76, 79]);
+        // No bass below C2.
+        let low_place = at("major", 0, 3);
+        let (root, shape, low) = low_place.chord_key(Row::Number, 0, ChordKind::Triad).unwrap();
+        assert_eq!(smooth(root, &shape, low), vec![24, 28, 31]);
     }
 
     #[test]
