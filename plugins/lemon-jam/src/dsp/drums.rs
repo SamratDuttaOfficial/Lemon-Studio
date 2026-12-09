@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // This file is part of Lemon Studio: https://github.com/ItsAlphaNeon/Lemon-Studio
 
-//! Drum kits, made rather than recorded: every piece is a small recipe of sines, noise and filters.
+//! Drum kits. A piece can play recordings of a real drum (`Piece::hits`); the others are made rather than recorded:
+//! every such piece is a small recipe of sines, noise and filters.
 //!
 //! A kick is a sine that starts high and drops fast, with a click on top; a snare is two short tones and a burst of
 //! filtered noise (the wires); a hi-hat is six square waves at clashing pitches through a high band-pass, the way the
@@ -16,6 +17,7 @@
 //! backwards, a heartbeat, layered hits and braams.
 
 use super::core::{key_hz, sin_turns, soft, t60, Biquad, Partial, Rng, Svf};
+use super::sampler::Hits;
 use super::NoteInfo;
 
 /// What a piece is made like.
@@ -110,10 +112,18 @@ pub struct Piece {
     pub pan: f32,
     /// Pieces of the same group (not 0) cut each other off.
     pub choke: u8,
+    /// Recordings of the piece: it plays them instead of being made (none: it is made from its recipe).
+    pub hits: Hits,
 }
 
 const fn pc(key: u8, name: &'static str, kind: Kind, pitch: f32, decay: f32, tone: f32, snap: f32, level: f32) -> Piece {
-    Piece { key, name, kind, pitch, decay, tone, snap, level, pan: 0.0, choke: 0 }
+    Piece { key, name, kind, pitch, decay, tone, snap, level, pan: 0.0, choke: 0, hits: Hits::NONE }
+}
+
+/// Plays a piece from recordings.
+#[allow(dead_code)]
+const fn rec(p: Piece, hits: Hits) -> Piece {
+    Piece { hits, ..p }
 }
 
 /// Places a piece in the stereo field.

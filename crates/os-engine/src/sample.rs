@@ -100,6 +100,12 @@ pub fn load_shared(path: &Path) -> Result<Arc<Sample>, SampleError> {
     Ok(s)
 }
 
+/// Decodes audio held in memory: the bytes of a FLAC, WAV, Ogg Vorbis, MP3 or AIFF file (`ext`, such as "flac", helps
+/// find the format). Instruments use it for the recordings built into them.
+pub fn decode_bytes(bytes: Vec<u8>, ext: Option<&str>) -> Result<Sample, String> {
+    decode(bytes, ext)
+}
+
 /// Decodes a WAV (PCM or Vorbis-in-WAV) / FLAC / Ogg Vorbis / WavPack / MP3 / AIFF file.
 pub fn load(path: &Path) -> Result<Sample, SampleError> {
     let bytes = std::fs::read(path).map_err(|source| SampleError::Io { path: path.to_owned(), source })?;

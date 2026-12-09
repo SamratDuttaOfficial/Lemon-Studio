@@ -2,7 +2,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // This file is part of Lemon Studio: https://github.com/ItsAlphaNeon/Lemon-Studio
 
-//! The sound of Lemon Jam: a handful of synthesis engines (plucked strings, a piano, struck bars and bells, analog and
+//! The sound of Lemon Jam: a player for recorded instruments (notes and hits from free sample libraries), a handful of
+//! synthesis engines (plucked strings, a piano, struck bars and bells, analog and
 //! FM synths, an organ, a source-and-resonance engine for winds, brass, bowed strings and voices, and drum kits), a
 //! `Sound` that says which engine and how it is set, and a `Synth` that plays a sound: it gives notes voices, glides
 //! and bends them, adds vibrato and the small drift of a human player, and runs the effects.
@@ -19,6 +20,8 @@ pub mod modal;
 pub mod organ;
 pub mod piano;
 pub mod pluck;
+pub mod recs;
+pub mod sampler;
 
 use self::analog::{Analog, AnalogVoice};
 use self::core::{db, key_hz, sin_turns, t60, Adsr, Delay, Rng, Svf};
@@ -30,6 +33,7 @@ use self::modal::{Modal, ModalVoice};
 use self::organ::{Organ, OrganVoice};
 use self::piano::{Piano, PianoVoice};
 use self::pluck::{Pluck, PluckVoice};
+use self::sampler::{Sampled, SampledVoice};
 
 /// The key that asks a wind instrument for a breath in (the lowest key, below anything that sounds).
 pub const BREATH_KEY: u8 = 0;
@@ -64,6 +68,8 @@ pub enum Engine {
     Formant(Formant),
     /// A drum kit: its index in `drums::KITS`.
     Drums(u8),
+    /// A recorded instrument.
+    Sampled(Sampled),
 }
 
 /// A vibrato: rate in Hz, depth in cents, and how long a note is held before it starts (seconds).
@@ -180,6 +186,31 @@ impl Sound {
             _ => None,
         }
     }
+
+    /// It plays recordings (a recorded instrument, or a kit with recorded pieces).
+    pub fn is_recorded(&self) -> bool {
+        match self.engine {
+            Engine::Sampled(_) => true,
+            Engine::Drums(k) => drums::kit(usize::from(k)).pieces.iter().any(|p| p.hits.is_some()),
+            _ => false,
+        }
+    }
+}
+
+/// Decodes the recordings a sound plays, if it plays any. The first time blocks while they decode, so call it off the
+/// audio thread (`Synth::new` does).
+pub fn prepare(sound: &Sound) {
+    match sound.engine {
+        Engine::Sampled(p) => sampler::load_inst(p.inst),
+        Engine::Drums(k) => {
+            for piece in drums::kit(usize::from(k)).pieces {
+                if piece.hits.is_some() {
+                    sampler::load_hits(&piece.hits);
+                }
+            }
+        }
+        _ => {}
+    }
 }
 
 /// The controls every sound has, each 0..1 with 0.5 meaning "as the preset is".
@@ -261,6 +292,7 @@ enum Kind {
     Organ(OrganVoice),
     Formant(FormantVoice),
     Drum(DrumVoice),
+    Sampled(SampledVoice),
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -397,8 +429,10 @@ pub struct Synth {
 }
 
 impl Synth {
-    /// Makes a synth playing `sound` at `sr` Hz (allocates: call it off the audio thread).
+    /// Makes a synth playing `sound` at `sr` Hz (allocates, and decodes the sound's recordings the first time: call it
+    /// off the audio thread).
     pub fn new(sound: &Sound, sr: f32, tempo: f32) -> Synth {
+        prepare(sound);
         let sr = sr.max(8000.0);
         let (lines, scratch) = if matches!(sound.engine, Engine::Pluck(_)) {
             // Room for strings down to about 16 Hz.
@@ -539,6 +573,7 @@ impl Synth {
             Kind::Organ(x) => x.choke(secs),
             Kind::Formant(x) => x.choke(secs),
             Kind::Drum(x) => x.choke(secs),
+            Kind::Sampled(x) => x.choke(secs),
         }
     }
 
@@ -556,6 +591,7 @@ impl Synth {
             (Kind::Fm(x), _) => x.release(),
             (Kind::Organ(x), _) => x.release(),
             (Kind::Formant(x), _) => x.release(),
+            (Kind::Sampled(x), Engine::Sampled(_)) => x.release(),
             // A drum rings out whatever the key does.
             _ => {}
         }
@@ -627,7 +663,20 @@ impl Synth {
         }
     }
 
-    /// Starts an engine voice in slot `i` (`legato`: the voice was sounding and goes on from where it is).
+    /// A one-note recorded instrument slurs to `key`: the note sounding fades out as the new one fades in from its
+    /// recording's steady part (no second attack), sliding there from the old pitch if the sound glides.
+    fn slur(&mut self, i: usize, key: u8, vel: f32) {
+        let from = self.voices[i].semi;
+        self.choke(i, 0.08);
+        let j = self.take();
+        self.start_voice(j, key, vel, true);
+        if self.sound.glide > 0.0 {
+            self.voices[j].semi = from;
+        }
+    }
+
+    /// Starts an engine voice in slot `i` (`legato`: the voice was sounding and goes on from where it is; for a
+    /// recorded instrument, a slur from another note).
     fn start_voice(&mut self, i: usize, key: u8, vel: f32, legato: bool) {
         let sounding = self.sounding(key);
         let drift = self.drift();
@@ -695,6 +744,11 @@ impl Synth {
                 x.start(p, &sound.amp, &note, sr, legato && matches!(was, Kind::Formant(_)));
                 Kind::Formant(x)
             }
+            Engine::Sampled(p) => {
+                let mut x = SampledVoice::default();
+                x.start(p, &sound.amp, &note, sr, legato);
+                Kind::Sampled(x)
+            }
             Engine::Drums(_) => Kind::Off,
         };
         if let Kind::Off = v.kind {
@@ -729,7 +783,9 @@ impl Synth {
                     let v = self.voices[i];
                     // Another key is still down (or the pedal holds the note): this one follows on from it.
                     let following = v.held || v.pedal;
-                    if following && self.sound.legato {
+                    if following && self.sound.legato && matches!(v.kind, Kind::Sampled(_)) {
+                        self.slur(i, key, vel);
+                    } else if following && self.sound.legato {
                         // A slur: the note keeps sounding and slides (or steps) to the new key.
                         let to = f32::from(self.sounding(key));
                         let v = &mut self.voices[i];
@@ -791,10 +847,17 @@ impl Synth {
         let detune = self.rng.soft_noise() * drift * 0.3;
         let note = self.note_info(key, vel, key_hz(f32::from(key) + detune / 100.0));
         self.order += 1;
-        let mut x = DrumVoice::default();
-        x.start(piece, &note, self.sr);
+        let kind = if piece.hits.is_some() {
+            let mut x = SampledVoice::default();
+            x.hit(&piece.hits, &note, self.sr);
+            Kind::Sampled(x)
+        } else {
+            let mut x = DrumVoice::default();
+            x.start(piece, &note, self.sr);
+            Kind::Drum(x)
+        };
         self.voices[i] = Voice {
-            kind: Kind::Drum(x),
+            kind,
             on: true,
             key,
             held: false,
@@ -823,7 +886,9 @@ impl Synth {
             if self.held > 0 {
                 // Back to the key still held.
                 let back = self.stack[self.held - 1];
-                if self.sound.legato {
+                if self.sound.legato && matches!(self.voices[i].kind, Kind::Sampled(_)) {
+                    self.slur(i, back, 0.75);
+                } else if self.sound.legato {
                     let to = f32::from(self.sounding(back));
                     let v = &mut self.voices[i];
                     v.key = back;
@@ -995,6 +1060,12 @@ impl Synth {
                     x.render(p, hz, level, &mut self.vl[..len], &mut self.vr[..len])
                 }
                 (Kind::Drum(x), _) => x.render(level, &mut self.mono[..len]),
+                (Kind::Sampled(x), _) => {
+                    stereo = true;
+                    self.vl[..len].fill(0.0);
+                    self.vr[..len].fill(0.0);
+                    x.render(hz, level, &mut self.vl[..len], &mut self.vr[..len])
+                }
                 _ => false,
             };
             if bend_to {
