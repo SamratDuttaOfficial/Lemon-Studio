@@ -126,13 +126,17 @@ impl Sampled {
     }
 }
 
-/// A recording decoded: mono samples at `rate`, and after its `frames` a few more for the interpolation to read (the
-/// loop's start again, or silence).
+/// A recording decoded: mono 16-bit samples at `rate` (as the recordings are, so half the memory of floats and none
+/// of their sound lost), and after its `frames` a few more for the interpolation to read (the loop's start again, or
+/// silence).
 pub struct Pcm {
     pub rate: f32,
     pub frames: usize,
-    pub data: Box<[f32]>,
+    pub data: Box<[i16]>,
 }
+
+/// A 16-bit sample's value as a float.
+const SCALE: f32 = 1.0 / 32768.0;
 
 impl fmt::Debug for Pcm {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -147,8 +151,8 @@ static PCM: [OnceLock<Pcm>; COUNT] = [const { OnceLock::new() }; COUNT];
 
 fn decode(i: usize) -> Pcm {
     let rec = &RECS[i];
-    let (rate, mut data) = match os_engine::sample::decode_bytes(rec.flac.to_vec(), Some("flac")) {
-        Ok(s) => (s.rate as f32, s.left),
+    let (rate, mut data): (f32, Vec<i16>) = match os_engine::sample::decode_bytes(rec.flac.to_vec(), Some("flac")) {
+        Ok(s) => (s.rate as f32, s.left.iter().map(|v| (v * 32768.0).round().clamp(-32768.0, 32767.0) as i16).collect()),
         Err(_) => (48_000.0, Vec::new()),
     };
     let (start, end) = (rec.start as usize, rec.end as usize);
@@ -158,7 +162,7 @@ fn decode(i: usize) -> Pcm {
         Pcm { rate, frames: end, data: data.into_boxed_slice() }
     } else {
         let frames = data.len();
-        data.extend([0.0; GUARD]);
+        data.extend([0; GUARD]);
         Pcm { rate, frames, data: data.into_boxed_slice() }
     }
 }
@@ -257,9 +261,9 @@ pub struct SampledVoice {
 
 /// 4-point Hermite interpolation of `d` at `i + f` (`d` holds at least `i + 3` samples).
 #[inline]
-fn hermite(d: &[f32], i: usize, f: f32) -> f32 {
-    let xm1 = if i > 0 { d[i - 1] } else { d[i] };
-    let (x0, x1, x2) = (d[i], d[i + 1], d[i + 2]);
+fn hermite(d: &[i16], i: usize, f: f32) -> f32 {
+    let xm1 = f32::from(if i > 0 { d[i - 1] } else { d[i] });
+    let (x0, x1, x2) = (f32::from(d[i]), f32::from(d[i + 1]), f32::from(d[i + 2]));
     let c = (x1 - xm1) * 0.5;
     let v = x0 - x1;
     let w = c + v;
@@ -351,8 +355,8 @@ impl SampledVoice {
         }
     }
 
-    /// Starts a drum hit: the layer its velocity reaches, one of that layer's takes.
-    pub fn hit(&mut self, h: &Hits, note: &NoteInfo, sr: f32) {
+    /// Starts a drum hit at `level` (the piece's in its kit): the layer its velocity reaches, one of that layer's takes.
+    pub fn hit(&mut self, h: &Hits, level: f32, note: &NoteInfo, sr: f32) {
         *self = SampledVoice { pitched: false, sr, ..SampledVoice::default() };
         let mut rng = Rng::new(note.seed);
         let (layers, takes) = (usize::from(h.layers.max(1)), usize::from(h.takes.max(1)));
@@ -363,7 +367,7 @@ impl SampledVoice {
             self.heads[0] = Head {
                 pcm: Some(pcm),
                 rate: pcm.rate / sr * 2f32.powf(h.tune / 12.0),
-                gain: db(h.gain),
+                gain: db(h.gain) * level,
                 gl: 1.0,
                 gr: 1.0,
                 fade: 1.0,
@@ -401,7 +405,7 @@ impl SampledVoice {
             let data = &pcm.data[..];
             let step = f64::from(if self.pitched { hz * h.rate } else { h.rate });
             let frames = pcm.frames as f64;
-            let gain = h.gain * h.fade * level;
+            let gain = h.gain * h.fade * level * SCALE;
             let mut peak = 0.0f32;
             let mut moved = 0.0f64;
             for k in 0..n {
@@ -451,7 +455,7 @@ mod tests {
 
     #[test]
     fn hermite_passes_through_its_points() {
-        let d = [0.0, 1.0, 4.0, 9.0, 16.0, 25.0];
+        let d = [0, 1, 4, 9, 16, 25];
         assert_eq!(hermite(&d, 2, 0.0), 4.0);
         assert!((hermite(&d, 2, 0.5) - 6.25).abs() < 0.2);
     }
@@ -463,7 +467,7 @@ mod tests {
             let p = pcm(i).unwrap();
             assert!(p.frames > 100, "recording {i} is empty");
             assert!(p.data.len() == p.frames + GUARD);
-            assert!(p.data.iter().all(|v| v.is_finite()));
+            assert!(p.data[..p.frames].iter().any(|&v| v.unsigned_abs() > 100), "recording {i} is silent");
             if rec.end > 0 {
                 assert_eq!(p.frames, rec.end as usize, "recording {i}: its loop ends where it does");
                 assert!(rec.start > 0 && rec.start + 64 < rec.end, "recording {i}: a loop too short");

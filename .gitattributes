@@ -3,3 +3,5 @@
 # cmd reads batch files with Windows line ends; shell scripts keep Unix ones.
 *.bat text eol=crlf
 *.sh text eol=lf
+# Lemon Jam's recordings are binary.
+*.flac binary

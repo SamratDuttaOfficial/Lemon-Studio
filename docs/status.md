@@ -365,7 +365,8 @@ and Touch controller. Kept with the program's settings, not the project. Which w
   Delay (Fruity Delay 3), also VST3 and CLAP plugins. A project's Fruity Reeverb 2, Fruity Delay 3 and Fruity Limiter
   slots play through the same sound (the Limiter's compressor, gate, look-ahead and sidechain included)
 - Lemon Jam, the instrument behind the Lemon Jam window (see Note input), as a VST3 and CLAP plugin: one layer's
-  sound (its preset with tone, space, echo, drive, breath and human touch), played from MIDI in other hosts
+  sound (its preset with tone, space, echo, drive, breath and human touch), played from MIDI in other hosts, its
+  recordings built in
 - Every Lemon plugin is built into Lemon Studio, so none needs a plugin file; the VST3 and CLAP bundles are for other
   hosts. A project stores the built-in effects other than the EQ as wrapped CLAP plugins, as it stored their bundles
 - Lemon Soft Clipper, Lemon Fast Distortion, Lemon Balance, Lemon Stereo Enhancer, Lemon Transient Processor, Lemon
@@ -494,14 +495,18 @@ and Touch controller. Kept with the program's settings, not the project. Which w
   scale's chords (strummed on guitars). With chord keys on (` or the window's button) every letter key plays a chord
   of the key instead: triads, sevenths, add nines, suspended or power chords, played together, strummed, or as
   arpeggios in eighths or sixteenths in time with the tempo. A drone on the key's root (\ or the Drone button) sounds
-  under what is played and follows the key; bagpipes drone by themselves. Drums put their pieces on the keys. A
-  background metronome, tempo, loop length, swing, snap and note repeat; a Human touch amount that moves timing,
-  velocity and pitch a little; breath before a wind's phrases. Up to 8 layers, each recorded into the loop (count-in,
-  undo of the last take) with mute, solo and level, and 32 styles (artists such as Pink Floyd, Hans Zimmer, Ludwig
-  Göransson, Mono, Anuv Jain and Cigarettes After Sex, and genres such as lo-fi, film trailer, Celtic and Chinese
-  traditional) that set up the band, its chords, the key and the tempo. Add to song puts each heard layer on a new
-  Lemon Jam channel and the notes in one new pattern with its clip at the song position (one undo step). The styles
-  are only inspired by the artists' sound; they are not made or approved by them
+  under what is played and follows the key; bagpipes drone by themselves. Drums put their pieces on the keys. The
+  pianos and harpsichord, the orchestra's strings, winds and brass, the saxophones, mallets, steel pan, kalimba,
+  erhu, Highland bagpipes, the bass voice and its choirs, and the acoustic, jazz, Latin and film kits play recordings
+  of real instruments from free public-domain sample libraries (the credits are in
+  plugins/lemon-jam/samples/CREDITS.md); the other sounds are made by Lemon Jam's own synths. A background metronome,
+  tempo, loop length, swing, snap and note repeat; a Human touch amount that moves timing, velocity and pitch a
+  little; breath before a wind's phrases. Up to 8 layers, each recorded into the loop (count-in, undo of the last
+  take) with mute, solo and level, and 32 styles (artists such as Pink Floyd, Hans Zimmer, Ludwig Göransson, Mono,
+  Anuv Jain and Cigarettes After Sex, and genres such as lo-fi, film trailer, Celtic and Chinese traditional) that
+  set up the band, its chords, the key and the tempo. Add to song puts each heard layer on a new Lemon Jam channel
+  and the notes in one new pattern with its clip at the song position (one undo step). The styles are only inspired
+  by the artists' sound; they are not made or approved by them
 - Note recording (the toolbar's Record button): armed and playing, notes from the typing keyboard, MIDI or the Touch
   controller go into the current pattern, quantized to the main snap; a take replaces the notes that start inside it
   and is one undo step; in SONG mode a clip of the pattern is placed where none plays, and made longer when the

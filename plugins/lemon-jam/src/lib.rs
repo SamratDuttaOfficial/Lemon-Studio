@@ -245,6 +245,9 @@ impl Plugin for LemonJam {
     }
 
     fn initialize(&mut self, _layout: &AudioIOLayout, config: &BufferConfig, _ctx: &mut impl InitContext<Self>) -> bool {
+        // The recordings decoded on a thread of their own from now, so that a sound chosen while playing (on the audio
+        // thread) finds its recordings ready rather than decoding them there.
+        crate::dsp::sampler::load_all_soon();
         self.rate = config.sample_rate.max(8000.0);
         self.shared.rate.store(self.rate.round() as u32, Ordering::Relaxed);
         self.raw_seen = u64::MAX;

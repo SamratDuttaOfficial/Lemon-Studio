@@ -849,7 +849,8 @@ impl Synth {
         self.order += 1;
         let kind = if piece.hits.is_some() {
             let mut x = SampledVoice::default();
-            x.hit(&piece.hits, &note, self.sr);
+            // As loud as a made piece at the same level (a made one is scaled by its level like this as it plays).
+            x.hit(&piece.hits, piece.level * 0.8, &note, self.sr);
             Kind::Sampled(x)
         } else {
             let mut x = DrumVoice::default();
@@ -1116,6 +1117,55 @@ impl Synth {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Prints how much louder each made drum piece is than the recorded one that replaced it (the same piece without
+    /// its recordings), as dB for its recordings' `Hits::gain`. Loudness as `catalog::tests::loudness` hears it, a hit
+    /// as loud as its loudest 100 ms.
+    #[test]
+    #[ignore]
+    fn recorded_pieces_balance() {
+        use self::core::Biquad;
+        let sr = 48_000.0;
+        let loud = |l: &[f32], r: &[f32]| -> f32 {
+            let mut hp = [Biquad::highpass(60.0, 0.7, sr), Biquad::highpass(60.0, 0.7, sr)];
+            let mut shelf = [Biquad::high_shelf(1500.0, 4.0, sr), Biquad::high_shelf(1500.0, 4.0, sr)];
+            let w: Vec<f32> = l
+                .iter()
+                .zip(r)
+                .map(|(a, b)| {
+                    let (a, b) = (shelf[0].run(hp[0].run(*a)), shelf[1].run(hp[1].run(*b)));
+                    (a * a + b * b) * 0.5
+                })
+                .collect();
+            let best = w.chunks((sr * 0.1) as usize).map(|c| c.iter().sum::<f32>() / c.len() as f32).fold(0.0, f32::max);
+            10.0 * best.max(1e-12).log10()
+        };
+        sampler::load_all();
+        let n = (sr * 1.5) as usize;
+        for kit in drums::KITS.iter() {
+            for piece in kit.pieces.iter().filter(|p| p.hits.is_some()) {
+                let (mut made, mut recorded) = (0.0, 0.0);
+                for seed in 1..=4 {
+                    let note = NoteInfo { key: piece.key, vel: 0.8, hz: key_hz(f32::from(piece.key)), level: 1.0, tone: 0.0, breath: 1.0, seed };
+                    let mut d = DrumVoice::default();
+                    d.start(piece, &note, sr);
+                    let mut mono = vec![0.0f32; n];
+                    for c in mono.chunks_mut(64) {
+                        d.render(1.0, c);
+                    }
+                    made += loud(&mono, &mono) / 4.0;
+                    let mut x = SampledVoice::default();
+                    x.hit(&piece.hits, piece.level * 0.8, &note, sr);
+                    let (mut l, mut r) = (vec![0.0f32; n], vec![0.0f32; n]);
+                    for (cl, cr) in l.chunks_mut(64).zip(r.chunks_mut(64)) {
+                        x.render(note.hz, 1.0, cl, cr);
+                    }
+                    recorded += loud(&l, &r) / 4.0;
+                }
+                println!("balance {} {} {:.1} {:.1} {:+.1}", kit.id, piece.key, made, recorded, made - recorded);
+            }
+        }
+    }
 
     fn play(sound: &Sound, keys: &[u8], secs: f32) -> (Vec<f32>, Vec<f32>) {
         let sr = 48_000.0;
