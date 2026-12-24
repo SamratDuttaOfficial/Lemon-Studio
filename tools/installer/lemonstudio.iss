@@ -38,6 +38,12 @@ OutputDir={#OutDir}
 OutputBaseFilename=LemonStudio-Setup-{#AppVersion}-{#Commit}
 Compression=lzma2/max
 SolidCompression=yes
+; A dictionary that reaches back across everything packed (192 MB; lzma2/max alone has 8 MB), so that each plugin's
+; CLAP compresses against its VST3 twin and Lemon Jam's recordings (in the program and in both its plugins) once: the
+; installer is 43 MB rather than 111. Setup needs as much memory to unpack. Compressing needs about 2.2 GB, more than
+; the compiler's own 32-bit process has, so it runs in a 64-bit process of its own.
+LZMADictionarySize=196608
+LZMAUseSeparateProcess=yes
 WizardStyle=modern
 CloseApplications=yes
 
