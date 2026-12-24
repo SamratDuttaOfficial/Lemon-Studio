@@ -487,7 +487,7 @@ and Touch controller. Kept with the program's settings, not the project. Which w
 - Touch controller (VIEW, Alt+F7 or the toolbar's touch button): 4 x 4 pads or a two-octave keyboard, played
   with the mouse, with octave steps
 - Lemon Jam (VIEW, Alt+J or the toolbar's pick button), the easy instrument player for people who don't read music:
-  pick an instrument and a preset (81 instruments, 199 presets: drum kits, guitars with their tunings and effects,
+  pick an instrument and a preset (84 instruments, 203 presets: drum kits, guitars with their tunings and effects,
   keys, strings, winds, brass, synths, mallets, world instruments with bagpipes and bamboo flutes, choirs and solo
   voices, and film sounds: metal and chains, trailer hits and risers, struck and bowed metal, braams and tension), a
   key and one of 30 scales, and the typing keyboard plays only notes of that scale: the home row (A to ') walks the
@@ -496,10 +496,13 @@ and Touch controller. Kept with the program's settings, not the project. Which w
   of the key instead: triads, sevenths, add nines, suspended or power chords, played together, strummed, or as
   arpeggios in eighths or sixteenths in time with the tempo. A drone on the key's root (\ or the Drone button) sounds
   under what is played and follows the key; bagpipes drone by themselves. Drums put their pieces on the keys. The
-  pianos and harpsichord, the orchestra's strings, winds and brass, the saxophones, mallets, steel pan, kalimba,
-  erhu, Highland bagpipes, the bass voice and its choirs, and the acoustic, jazz, Latin and film kits play recordings
-  of real instruments from free public-domain sample libraries (the credits are in
-  plugins/lemon-jam/samples/CREDITS.md); the other sounds are made by Lemon Jam's own synths. A background metronome,
+  pianos, harpsichord and electric pianos, the church and combo organs, the electric, steel-string and nylon guitars,
+  the ukulele, banjo and electric basses, the orchestra's strings, harps, winds and brass, the bass clarinet, the
+  saxophones, accordion, mallets, celesta and hand chimes, church bells, steel pan, handpan, kalimba, balafon, erhu,
+  dan tranh, dizi, didgeridoo, Highland bagpipes, the soprano, tenor, baritone and bass voices and their choirs, a
+  bowed cymbal, and the acoustic, jazz, Latin, film and tabla kits play recordings of real instruments from free
+  sample libraries (the credits are in plugins/lemon-jam/samples/CREDITS.md); the other sounds are made by
+  Lemon Jam's own synths. A background metronome,
   tempo, loop length, swing, snap and note repeat; a Human touch amount that moves timing, velocity and pitch a
   little; breath before a wind's phrases. Up to 8 layers, each recorded into the loop (count-in, undo of the last
   take) with mute, solo and level, and 32 styles (artists such as Pink Floyd, Hans Zimmer, Ludwig Göransson, Mono,

@@ -5,7 +5,8 @@
 
 """Packs Lemon Jam's recorded instruments.
 
-Picks recordings from free sample libraries on GitHub (all CC0 or public domain: see CREDITS.md), downloads them, and
+Picks recordings from free sample libraries (on GitHub, GitLab, archive.org and Zenodo; CC0, public domain or CC BY
+4.0: see CREDITS.md), downloads them, and
 for each one: mixes it to mono, trims the silence before it, checks its pitch, makes a seamless loop (a held note
 loops its steady middle; a ringing one loops its quiet end, which the player fades on), resamples it and writes it as
 16-bit FLAC under plugins/lemon-jam/samples/. plugins/lemon-jam/src/dsp/recs.rs lists them for the sampler.
@@ -18,19 +19,39 @@ Needs numpy and soundfile. The cache folder holds only downloads; nothing in it 
 
 import argparse
 import concurrent.futures as cf
+import io
 import json
 import math
 import os
 import re
+import struct
 import sys
 import time
 import urllib.parse
 import urllib.request
+import zipfile
 
 import numpy as np
 import soundfile as sf
 
 # The libraries: GitHub repository, name, makers, licence.
+def carillon(name):
+    """The carillon's files are numbered from its lowest bell, C0 (then D0: it has no C#0), and their names drop the
+    sharps ('13-c1.flac' is C#1). Each bell sounds (its strike note, measured) about a key above its name, C0 near
+    C#4, and in an old tuning, 25 to 60 cents flat of that: named here by that key, '074.flac' for '13-c1' (the
+    second take of C0, '1a-C0', left out)."""
+    m = re.fullmatch(r'(\d+)-[A-Ga-g]\d\.flac', name)
+    if not m:
+        return None
+    n = int(m.group(1))
+    return f'{61 + (0 if n == 1 else n):03d}.flac'
+
+
+# The libraries: (where, title, maker, licence). Where: a GitHub repository ('owner/repo'), or
+#   ('archive.org', item[, rename]): an archive.org item's files (`rename` gives a file's name here, None to leave it);
+#   ('zip', url): the files in a zip archive;
+#   ('sf2', url): the samples in a SoundFont, each written out as a WAV file named KEY-NAME.wav (KEY the sample's key in
+#                 the SoundFont, three digits; a stereo pair is one file, named by its left sample).
 LIBS = {
     'vcsl': ('sgossner/VCSL', 'Versilian Community Sample Library (VCSL)', 'Versilian Studios', 'CC0-1.0'),
     'vsco': ('sgossner/VSCO-2-CE', 'VSCO 2 Community Edition', 'Versilian Studios', 'CC0-1.0'),
@@ -44,35 +65,66 @@ LIBS = {
     'cello': ('sfzinstruments/karoryfer-bigcat.cello', 'Karoryfer x bigcat cello', 'Karoryfer Lecolds and bigcat instruments', 'CC0-1.0'),
     'pan': ('sfzinstruments/jlearman.SteelDrum', 'jSteelDrum', 'jlearman', 'Unlicense'),
     'dsb': ('sfzinstruments/dsmolken.double-bass', 'Double bass', 'D. Smolken', 'CC0-1.0'),
+    'emily': ('sfzinstruments/karoryfer.emilyguitar', 'Emilyguitar', 'D. Smolken (Karoryfer Samples)', 'CC0-1.0'),
+    'bng': ('sfzinstruments/karoryfer.black-and-green-guitars', 'Black And Green Guitars', 'Karoryfer Lecolds, recorded by Brian Wood',
+            'CC0-1.0'),
+    'bab': ('sfzinstruments/karoryfer.black-and-blue-basses', 'Black And Blue Basses', 'Karoryfer Samples', 'CC0-1.0'),
+    'ganjo': ('sfzinstruments/ganjo', 'Ganjo', 'itsclipping', 'CC0-1.0'),
+    'rhodes': ('sfzinstruments/jlearman.jRhodes3c', 'jRhodes3c', 'Jeffrey Learman', 'CC-BY-4.0'),
+    'gm': ('sfzinstruments/Discord-SFZ-GM-Bank', 'Discord SFZ GM Bank', 'Jeff Learman (the Martin HD28 guitar)', 'CC0-1.0'),
+    'nylon': ('freepats/spanish-classical-guitar', 'Spanish Classical Guitar', 'FreePats', 'CC0-1.0'),
+    'uke': ('freepats/ukulele1', 'Ukulele', 'Mateusz Dąbrowski (FreePats)', 'CC0-1.0'),
+    'accordion': ('freepats/button-accordion-HN', 'Button Accordion HN', 'Jeff Stauffer and michael02022 (FreePats)', 'CC0-1.0'),
+    'cosmo': ('sfzinstruments/karoryfer.caveman-cosmonaut', 'Caveman Cosmonaut', 'Karoryfer Lecolds', 'CC0-1.0'),
+    # Its voices are CC0 (sung for SpectMorph); its bass clarinet is from the University of Iowa's Musical Instrument
+    # Samples, in the public domain.
+    'smorph': ('swesterfeld/spectmorph-instruments', 'SpectMorph instruments', 'Stefan Westerfeld (SpectMorph)', 'CC0-1.0'),
+    'hang': ('freepats/hang-D-minor', 'Hang tuned in D minor', 'FreePats: played by Mar, recorded by Gonzalo and Roberto',
+             'CC0-1.0'),
+    'sonicpi': ('sonic-pi-net/sonic-pi', 'Sonic Pi samples', 'the Sonic Pi project (the tabla recorded by dio_333)', 'CC0-1.0'),
+    'carillon': (('archive.org', 'PeabodyEssexMuseum-WesterkerkCarillonSampleLibrary', carillon),
+                 'Westerkerk Carillon Sample Library', 'James Forrest, Peabody Essex Museum', 'CC0-1.0'),
+    'celesta': (('sf2', 'https://gitlab.com/echoparallax/a-sampled-celesta/-/raw/main/Samples/'
+                 'Celesta%20Tuned%20Denoised%20Mix.sf2'), 'A Sampled Celesta', 'Neil Bickford', 'CC0-1.0'),
+    'dizi': (('zip', 'https://zenodo.org/api/records/6333932/files/dizi-repository.zip/content'),
+             'Dizi Fingering Dataset', 'Hsien Han Ng, Yi Xian Tan, Teck Seng Ng and Chen Jer-Ming (SUTD)', 'CC-BY-4.0'),
 }
 
 NOTE = r'(?P<n>[A-Ga-g](?:#|b)?)(?P<o>-?\d)'
 
 
-def part(lib, folder, rx, vel=None, prefer=None, lo=0, hi=127, base=None):
+def part(lib, folder, rx, vel=None, prefer=None, lo=0, hi=127, base=None, sfz=None, at=None, key=None, cents=0.0):
     """Recordings of one instrument in a library folder. `rx` names the note (`n`, `o`, or `m` for a MIDI number),
     the velocity token (`v`) and the take (`r`). `vel`: the velocity layers wanted, softest first (every one needed);
     `prefer`: else one layer, the first of these a note has. `lo`/`hi`: the keys this part covers in a split.
-    `base`: the octave numbering (1: C4 is middle C, 2: C3 is); by default found from the recordings' pitch."""
+    `base`: the octave numbering (1: C4 is middle C, 2: C3 is); by default found from the recordings' pitch.
+    `sfz`: instead, the library's SFZ mapping (a path in it) says each recording's key and velocities, and `at` the
+    velocities (1..127, softest first) whose recordings make the layers; `rx` then only filters the file names.
+    `key`: instead, `rx` names one recording without a note in its name, which sounds at this key. `cents`: the tuning
+    every recording takes when its own is not measured or not clear (the carillon's bells are 30 cents sharp)."""
     return dict(lib=lib, dir=folder, rx=re.compile(rx.replace('NOTE', NOTE)), vel=vel, prefer=prefer, lo=lo, hi=hi,
-                base=base)
+                base=1 if key is not None else base, sfz=sfz, at=at, key=key, cents=cents)
 
 
-def inst(id, title, parts, kind, step=4, rate=32000, length=(2.0, 1.0), loop=0.6, xf=0.2, tune=True, floor=(2.0, 8.0)):
+def inst(id, title, parts, kind, step=4, rate=32000, length=(2.0, 1.0), loop=0.6, xf=0.2, tune=True, floor=(2.0, 8.0),
+         steady=7.0, start=(0.15, 0.7)):
     """A pitched instrument. `kind`: 'sus' (held notes loop their steady part), 'ring' (notes ring, their quiet end
     looping as it fades), 'once' (notes play through). `length`: seconds kept for ring/once, at key 36 and key 96.
     `loop`: seconds a loop lasts; `xf`: seconds it crossfades over. `tune`: correct each note's tuning from its
-    measured pitch. `floor`: the least a ringing note fades by once it loops, dB/s at key 36 and key 96 (the fade
-    measured from a recording's end can be thrown by strings beating)."""
+    measured pitch ('prime': a bell's, from its prime partial). `floor`: the least a ringing note fades by once it loops, dB/s at key 36 and key 96 (the fade
+    measured from a recording's end can be thrown by strings beating). For held notes, `steady`: how far below its
+    loudest a note's steady part can be, dB (more for one that starts with a burst); `start`: the earliest and latest a
+    loop starts, seconds in."""
     return dict(id=id, title=title, parts=parts, kind=kind, step=step, rate=rate, length=length, loop=loop, xf=xf,
-                tune=tune, floor=floor)
+                tune=tune, floor=floor, steady=steady, start=start)
 
 
-def hits(id, title, lib, folder, rx, vel=None, takes=None, layers=None, length=0.6, rate=32000):
+def hits(id, title, lib, folder, rx, vel=None, takes=None, layers=None, length=0.6, rate=32000, mix=None):
     """A drum piece: `vel` velocity tokens (softest first) times `takes` take tokens, or `layers` explicitly as lists
-    of velocity tokens (each list a layer's takes)."""
+    of velocity tokens (each list a layer's takes). `mix`: other recordings in the folder, (name, dB), played with each
+    one (a tabla's Dha is its Na and its Ge at once)."""
     return dict(id=id, title=title, lib=lib, dir=folder, rx=re.compile(rx), vel=vel, takes=takes, layers=layers,
-                length=length, rate=rate)
+                length=length, rate=rate, mix=mix or [])
 
 
 def blend(id, title, layers):
@@ -96,6 +148,41 @@ INSTRUMENTS = [
     inst('harpsichord', 'Harpsichord (French)', [
         part('vcsl', VCSL_Z + 'Harpsichord, French/Sustains/', r'Harpsi2_Normal_NOTE_rr1_Main\.wav')],
         'ring', step=4, length=(2.0, 1.1), loop=0.4, xf=0.15, floor=(3.0, 10.0)),
+    inst('rhodes', 'Rhodes Mark I Stage 73 electric piano, two velocities', [
+        part('rhodes', 'jRhodes3c-looped-flac-sfz/', r'.*-mono\.flac', sfz='jRhodes3c-looped-flac-sfz/_jRhodes-mono-looped.sfz',
+             at=[60, 104], base=1)],
+        'ring', step=4, length=(3.4, 1.8), loop=0.5, xf=0.2, floor=(1.5, 5.0)),
+    inst('fm_piano', 'FM electric piano (Yamaha TX81Z), two velocities', [
+        part('vcsl', 'Electrophones/TX81Z/FM Piano/', r'FMPiano_NOTE_vl(?P<v>\d)\.wav', vel=['2', '3'], lo=24, hi=100)],
+        'ring', step=8, length=(3.0, 1.6), loop=0.5, xf=0.2, floor=(1.5, 5.0)),
+    inst('organ', 'Pipe organ, full: its pedal pipes for the low notes, the manual above them', [
+        part('vcsl', VCSL_A + 'Edge-blown Aerophones/Pipe Organ/Loud Pedal/', r'Rode_Pedal_NOTE\.wav', hi=50),
+        part('vcsl', VCSL_A + 'Edge-blown Aerophones/Pipe Organ/Loud/', r'Rode_Man3Open_NOTE\.wav', lo=51)],
+        'sus', step=4, loop=1.6, xf=0.5),
+    inst('combo_organ', 'Transistor combo organ (Unitra B-11), its violin voice', [part('cosmo', 'Samples/', r'violin_NOTE\.wav')],
+         'sus', step=4, loop=1.0, xf=0.3),
+    # Guitars.
+    inst('acoustic', 'Steel-string acoustic guitar (Martin HD28)', [
+        part('gm', 'Discord GM/Melodic/026-Acoustic Guitar (steel)/', r'MartinGM2_\d{3}_+NOTE_1\.wav')],
+        'ring', step=3, length=(3.4, 2.0), loop=0.4, xf=0.15, floor=(1.5, 4.0)),
+    inst('nylon', 'Nylon-string classical guitar (Spanish)', [part('nylon', 'samples/', r'NOTE\.flac', lo=40)],
+         'ring', step=3, length=(3.4, 2.0), loop=0.4, xf=0.15, floor=(1.5, 4.0)),
+    inst('ukulele', 'Tenor ukulele (Flight Fireball)', [part('uke', 'samples/', r'NOTE\.flac')],
+         'ring', step=2, length=(2.4, 1.4), loop=0.3, xf=0.12, floor=(2.0, 6.0)),
+    inst('guitar', 'Solid-body electric guitar (Epiphone), two velocities', [
+        part('emily', 'notes/', r'NOTE_(?P<v>p|mp|mf|f)_rr1\.wav', vel=['mp', 'f'])],
+        'ring', step=3, length=(3.4, 2.0), loop=0.4, xf=0.15, floor=(1.5, 4.0)),
+    inst('guitar_hollow', 'Hollow-body electric guitar (Gretsch Anniversary), two velocities', [
+        part('bng', 'Samples/green/ord/', r'twang_NOTE_(?P<v>p|mf|f)_rr1\.wav', vel=['mf', 'f'])],
+        'ring', step=3, length=(3.4, 2.0), loop=0.4, xf=0.15, floor=(1.5, 4.0)),
+    inst('banjo', 'Six-string banjo', [part('ganjo', 'Common/', r'Banjo_Common - NOTE\.wav')],
+         'ring', step=3, length=(1.8, 1.0), loop=0.3, xf=0.1, floor=(4.0, 10.0)),
+    inst('bass', 'Electric bass played with the fingers (Washburn AB-95), two velocities', [
+        part('bab', 'Samples/darkblack/reg/', r'darkblack_NOTE_(?P<v>p|mp|mf|f)_rr1\.wav', vel=['mp', 'f'])],
+        'ring', step=3, rate=24000, length=(3.0, 2.0), loop=0.4, xf=0.15, floor=(2.0, 5.0)),
+    inst('bass_pick', 'Electric bass played with a pick, two velocities', [
+        part('bab', 'Samples/babyblue/reg/', r'babyblue_NOTE_(?P<v>f|ff)_rr1\.wav', vel=['f', 'ff'])],
+        'ring', step=3, rate=24000, length=(3.0, 2.0), loop=0.4, xf=0.15, floor=(2.0, 5.0)),
     # Strings.
     inst('violin', 'Solo violin, with vibrato', [
         part('vsco', 'Strings/Solo Violin/Arco Vib/', r'LLVln_ArcoVib_NOTE_(?P<v>[a-z]+)\.wav', vel=['f'])],
@@ -129,6 +216,9 @@ INSTRUMENTS = [
         part('vsco', 'Strings/Viola Section/trem/', r'Violas_trem_NOTE_v(?P<v>\d)_rr1\.wav', prefer=['2', '1'], lo=56, hi=64),
         part('vsco', 'Strings/Violin Section/Trem/', r'VlnEns_Trem_NOTE_v(?P<v>\d)\.wav', prefer=['2', '1'], lo=65)],
         'sus', step=4, loop=0.8, xf=0.3),
+    inst('folk_harp', 'Folk harp', [
+        part('vcsl', 'Chordophones/Composite Chordophones/Folk Harp/', r'EWHarp_Normal_NOTE_v(?P<v>\d)_RR1\.wav', vel=['3'])],
+        'ring', step=4, length=(2.6, 1.4), loop=0.4, xf=0.15, floor=(2.0, 8.0)),
     inst('harp', 'Concert harp', [
         part('vcsl', 'Chordophones/Composite Chordophones/Concert Harp/', r'KSHarp_NOTE_(?P<v>[a-z]+)\d\.wav',
              prefer=['mf', 'f', 'mp', 'p'])],
@@ -157,6 +247,8 @@ INSTRUMENTS = [
     inst('harmonica', 'Diatonic harmonica in C (Hohner Special 20)', [
         part('vcsl', VCSL_A + 'Free Aerophones/Harmonica-Hohner-Special20-C/Sustains/Normal/', r'Hohner-Special20_Normal_NOTE\.wav')],
         'sus', step=2, loop=0.5, xf=0.18),
+    inst('accordion', 'Button accordion (Hohner), its reeds held', [part('accordion', '', r'Button Accordion HN NOTE\.flac')],
+         'sus', step=1, loop=0.6, xf=0.2),
     inst('sax_alto', 'Alto saxophone', [
         part('were', 'Samples/alto/', r'NOTE_(?P<v>f|p)_rr1_cnd\.wav', vel=['f'])],
         'sus', step=4, loop=0.6, xf=0.2),
@@ -205,14 +297,57 @@ INSTRUMENTS = [
     inst('steelpan', 'Steel pan (tenor)', [
         part('pan', 'flac/', r'SteelDrum_(?P<m>\d{3})_+[A-G][b#]?\d_(?P<v>\d)\.flac', prefer=['4', '3', '5', '2'])],
         'ring', step=3, length=(1.6, 1.0), loop=0.3, xf=0.1, floor=(6.0, 15.0)),
+    inst('hand_chimes', 'Hand chimes', [part('vcsl', VCSL_I + 'Hand Chimes/', r'sus_NOTE_r01_main\.wav')],
+         'ring', step=4, length=(3.0, 2.4), loop=0.5, xf=0.2, floor=(1.5, 3.0)),
+    inst('balafon', 'Balafon (West African xylophone), traditional mallets', [
+        part('vcsl', VCSL_I + 'Balafon/Traditional Mallet/', r'EthnicXylo_tradM_NOTE_vl(?P<v>\d)_rr1_Mid\.wav', vel=['2'])],
+        'once', step=3, length=(1.0, 0.7)),
     # World.
     inst('erhu', 'Erhu', [part('erhu', 'Samples/sus/', r'erhu_NOTE_sus_rr1\.wav')],
          'sus', step=4, loop=0.8, xf=0.28),
+    inst('dan_tranh', 'Dan tranh (Vietnamese zither)', [
+        part('vcsl', VCSL_Z + 'Dan Tranh/Normal/', r'NOTE_(?P<v>mf|f|ff)_1\.wav', vel=['f'])],
+        'ring', step=2, length=(2.6, 1.6), loop=0.4, xf=0.15, floor=(2.0, 6.0)),
+    inst('didgeridoo', 'Didgeridoo, a held drone (C#2)', [
+        part('vcsl', VCSL_A + 'Lip Aerophones/Didgeridoo/', r'Didgeridoo1_Sus2_Main\.wav', key=37)],
+        'sus', step=1, loop=2.0, xf=0.3, tune=False, steady=14.0, start=(1.0, 2.0)),
     inst('pipes', 'Bagpipes (Squidpipes chanter)', [part('pipes', 'Samples/long_clean/', r'NOTE_long_clean\.wav')],
          'sus', step=3, loop=0.5, xf=0.18),
+    # Film sounds.
+    inst('bowed_cymbal', 'A cymbal played with a bow (its strongest tone F#5)', [
+        part('vcsl', VCSL_I + 'Suspended Cymbal 1/', r'susCymb1_bow_17\.wav', key=78)],
+        'ring', step=1, length=(6.0, 6.0), loop=0.6, xf=0.25, tune=False, floor=(1.0, 1.0)),
     # Voices.
     inst('voice', 'A man singing "ah"', [part('vox', 'Samples/vowel_sustain/a/', r'vowel_a_NOTE\.wav')],
          'sus', step=3, loop=0.9, xf=0.3),
+    # SpectMorph's singers: a soprano (Claudia), a tenor (Mirko) and a baritone (Sven), each on two vowels. Their notes
+    # last about a second, so the loops are short.
+    inst('soprano', 'A soprano (Claudia) singing "ah"', [part('smorph', 'claudia-ah/', r'claudia-ah-\d-(?P<m>\d+)\.flac')],
+         'sus', step=2, loop=0.3, xf=0.1, start=(0.1, 0.4), steady=4.5),
+    inst('soprano_oh', 'A soprano (Claudia) singing "oh"', [part('smorph', 'claudia-oh/', r'claudia-oh-\d-(?P<m>\d+)\.flac')],
+         'sus', step=2, loop=0.3, xf=0.1, start=(0.1, 0.4), steady=4.5),
+    inst('tenor', 'A tenor (Mirko) singing "ah"', [part('smorph', 'mirko-ah/', r'mirko-ah-(?P<m>\d+)\.flac')],
+         'sus', step=2, loop=0.6, xf=0.2, start=(0.15, 0.45)),
+    inst('tenor_oh', 'A tenor (Mirko) singing "oh"', [part('smorph', 'mirko-oh/', r'mirko-oh-(?P<m>\d+)\.flac')],
+         'sus', step=2, loop=0.6, xf=0.2, start=(0.15, 0.45)),
+    inst('baritone', 'A baritone (Sven) singing "ah"', [part('smorph', 'sven-ah/', r'Sven-a-(?P<m>\d+)\.flac')],
+         'sus', step=2, loop=0.8, xf=0.25, start=(0.2, 0.5)),
+    inst('baritone_oh', 'A baritone (Sven) singing "oh"', [part('smorph', 'sven-oh/', r'Sven-o-(?P<m>\d+)\.flac')],
+         'sus', step=2, loop=0.8, xf=0.25, start=(0.2, 0.5)),
+    inst('clarinet_bass', 'Bass clarinet (University of Iowa)', [
+        part('smorph', 'bass-clarinet/', r'BCl_ff-(?P<m>\d+)-\w+\.flac')], 'sus', step=3, loop=0.6, xf=0.2),
+    # Mallets and bells.
+    inst('celesta', 'Celesta (a Mustel)', [part('celesta', '', r'(?P<m>\d{3})-[A-G]#?\d_rr1L\.wav')],
+         'ring', step=3, length=(3.0, 1.6), loop=0.3, xf=0.1, floor=(3.0, 8.0)),
+    inst('hang', 'Hang (a handpan) tuned in D minor', [part('hang', 'samples/', r'NOTE_01\.flac')],
+         'ring', step=1, length=(1.8, 1.5), loop=0.4, xf=0.15, floor=(2.0, 4.0)),
+    inst('carillon', 'The Westerkerk carillon, Amsterdam (bells by the Hemony brothers)', [
+        part('carillon', '', r'(?P<m>\d{3})\.flac', base=1, cents=-30.0)],
+        'ring', step=3, tune='prime', length=(6.0, 3.0), loop=0.8, xf=0.3, floor=(1.0, 3.0)),
+    # World.
+    inst('dizi', 'Dizi (a bamboo flute in G), its membrane buzzing', [
+        part('dizi', 'dizi-repository/', r'[A-G]#?\d/(?:standard/)?NOTE_with_membrane\.wav', hi=101)],
+        'sus', step=2, loop=0.6, xf=0.2),
 ]
 
 BLENDS = [
@@ -220,6 +355,12 @@ BLENDS = [
           [('trumpet', 55, 127, 0.0), ('horn', 40, 74, -2.0), ('trombone', 0, 66, -2.0)]),
     blend('low_brass', 'Trombone, tuba and horn together',
           [('trombone', 33, 127, 0.0), ('tuba', 0, 52, -1.0), ('horn', 36, 64, -3.0)]),
+    # A choir: the baritone low, the tenor in the middle and the soprano high, two of them singing each note where
+    # their ranges meet.
+    blend('choir', 'A choir singing "ah": baritone, tenor and soprano together',
+          [('baritone', 0, 59, 0.0), ('tenor', 45, 76, -1.0), ('soprano', 57, 127, 0.0)]),
+    blend('choir_oh', 'A choir singing "oh": baritone, tenor and soprano together',
+          [('baritone_oh', 0, 59, 0.0), ('tenor_oh', 45, 76, -1.0), ('soprano_oh', 57, 127, 0.0)]),
 ]
 
 VD = 'Samples/mid/'
@@ -315,53 +456,186 @@ HITS = [
     hits('pc_gong', 'Gong', 'vcsl', VCSL_I + 'Gong 1/', r'gong_(?P<v>mf|f)\.wav', vel=['f'], length=4.0),
     hits('pc_anvil', 'Anvil', 'vcsl', VCSL_I + 'Anvil/', r'Anvil_Hit1_v(?P<v>\d)_rr1_Mid\.wav',
          vel=['2', '3'], length=1.0),
+    # The tabla's strokes (Sonic Pi's): the right drum (its head rings at 313 Hz) and the left one (its bass Ge settles at
+    # 91 Hz after a slide down; its long ones ring 3 s; two bend up), and the two at once (Dha is Na with Ge, Dhin is Tin
+    # with Ge).
+    hits('tb_na', 'Tabla: Na', 'sonicpi', 'etc/samples/', r'tabla_na\.flac', length=0.6),
+    hits('tb_tin', 'Tabla: Tin (Na left ringing)', 'sonicpi', 'etc/samples/', r'tabla_na_o\.flac', length=1.2),
+    hits('tb_ta', 'Tabla: Ta', 'sonicpi', 'etc/samples/', r'tabla_tas(?P<r>\d)\.flac', takes=['1', '2', '3'], length=1.0),
+    hits('tb_tun', 'Tabla: Tun', 'sonicpi', 'etc/samples/', r'tabla_tun(?P<r>\d)\.flac', takes=['1', '2', '3'],
+         length=1.6),
+    hits('tb_te', 'Tabla: Te', 'sonicpi', 'etc/samples/', r'tabla_te(?P<r>\d)\.flac', takes=['1', '2'], length=0.35),
+    hits('tb_tit', 'Tabla: Tit', 'sonicpi', 'etc/samples/', r'tabla_te_ne\.flac', length=0.3),
+    hits('tb_ke', 'Tabla: Ke', 'sonicpi', 'etc/samples/', r'tabla_ke(?P<r>\d)\.flac', takes=['1', '2', '3'], length=0.25),
+    hits('tb_ge', 'Tabla: Ge', 'sonicpi', 'etc/samples/', r'tabla_ghe(?P<r>\d)\.flac', takes=['2', '3', '7'], length=2.2),
+    hits('tb_ge_long', 'Tabla: Ge, ringing', 'sonicpi', 'etc/samples/', r'tabla_ghe(?P<r>\d)\.flac', takes=['5', '6'],
+         length=3.0),
+    hits('tb_ge_bent', 'Tabla: Ge, bent up', 'sonicpi', 'etc/samples/', r'tabla_ghe(?P<r>\d)\.flac', takes=['4', '8'],
+         length=0.9),
+    hits('tb_dha', 'Tabla: Dha', 'sonicpi', 'etc/samples/', r'tabla_na\.flac', mix=[('tabla_ghe2.flac', -2.0)], length=2.0),
+    hits('tb_dhin', 'Tabla: Dhin', 'sonicpi', 'etc/samples/', r'tabla_na_o\.flac', mix=[('tabla_ghe3.flac', -2.0)],
+         length=2.0),
 ]
 
 
 # --- Fetching ---------------------------------------------------------------------------------------------------------
 
-def tree(cache, lib):
-    """The library's files: {path: size} (the GitHub tree, kept in the cache)."""
-    repo = LIBS[lib][0]
-    path = os.path.join(cache, 'trees', repo.replace('/', '__') + '.json')
+def where(lib):
+    """Where a library's files come from: ('github', 'owner/repo'), or one of the other sources LIBS lists."""
+    src = LIBS[lib][0]
+    return ('github', src) if isinstance(src, str) else src
+
+
+def get(url, timeout=120, headers=None):
+    """The bytes at an address (four tries)."""
+    for attempt in range(4):
+        try:
+            req = urllib.request.Request(url, headers={'User-Agent': 'lemon-jam-pack', **(headers or {})})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return r.read()
+        except Exception as e:
+            if attempt == 3:
+                raise RuntimeError(f'{url}: {e}')
+            time.sleep(2 + attempt * 3)
+
+
+def save(path, data):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = path + '.part'
+    with open(tmp, 'wb') as f:
+        f.write(data)
+    os.replace(tmp, path)
+
+
+def whole(cache, lib):
+    """A zip or SoundFont library's one file, downloaded into the cache the first time."""
+    kind, url = where(lib)[:2]
+    path = os.path.join(cache, 'archives', f'{lib}.{kind}')
     if not os.path.exists(path):
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        url = f'https://api.github.com/repos/{repo}/git/trees/HEAD?recursive=1'
-        req = urllib.request.Request(url, headers={'User-Agent': 'lemon-jam-pack', 'Accept': 'application/vnd.github+json'})
-        with urllib.request.urlopen(req, timeout=60) as r:
-            data = r.read()
-        with open(path, 'wb') as f:
-            f.write(data)
-    t = json.load(open(path, encoding='utf-8'))
-    if t.get('truncated'):
-        print(f'warning: the tree of {repo} is truncated', file=sys.stderr)
-    return {e['path']: e.get('size', 0) for e in t['tree'] if e['type'] == 'blob'}
+        print(f'downloading {url}', flush=True)
+        save(path, get(url, timeout=1800))
+    return path
+
+
+SF2 = {}
+
+
+def sf2_of(path):
+    """A SoundFont's samples ([{name, start, end, rate, key, link, type, file}]), and where its 16-bit sample data
+    starts in the file and how many samples long it is."""
+    if path in SF2:
+        return SF2[path]
+    with open(path, 'rb') as f:
+        data = f.read()
+    if data[:4] != b'RIFF' or data[8:12] != b'sfbk':
+        raise ValueError(f'{path}: not a SoundFont')
+
+    def chunks(off, end):
+        while off + 8 <= end:
+            size = struct.unpack_from('<I', data, off + 4)[0]
+            yield data[off:off + 4], off + 8, size
+            off += 8 + size + (size & 1)
+
+    smpl = shdr = None
+    for cid, off, size in chunks(12, len(data)):
+        if cid == b'LIST':
+            for sub, soff, ssize in chunks(off + 4, off + size):
+                if data[off:off + 4] == b'sdta' and sub == b'smpl':
+                    smpl = (soff, ssize // 2)
+                elif data[off:off + 4] == b'pdta' and sub == b'shdr':
+                    shdr = (soff, ssize)
+    samples, seen = [], set()
+    for i in range(shdr[1] // 46 - 1):  # the last record only ends the list
+        r = data[shdr[0] + 46 * i:shdr[0] + 46 * (i + 1)]
+        start, end, _loop_start, _loop_end, rate = struct.unpack_from('<5I', r, 20)
+        link, kind = struct.unpack_from('<HH', r, 42)
+        name = r[:20].split(b'\0')[0].decode('latin-1').strip()
+        file = f"{r[40]:03d}-{re.sub(r'[^A-Za-z0-9#._-]+', '_', name)}.wav"
+        if file in seen:
+            file = f'{file[:-4]}_{i}.wav'
+        seen.add(file)
+        samples.append(dict(name=name, start=start, end=end, rate=rate, key=r[40], link=link, type=kind, file=file))
+    SF2[path] = (samples, smpl)
+    return SF2[path]
+
+
+def sf2_wav(path, file):
+    """One of a SoundFont's samples as a WAV file (a left sample with the right one of its pair)."""
+    samples, (off, n) = sf2_of(path)
+    s = next(s for s in samples if s['file'] == file)
+    pcm = np.memmap(path, dtype='<i2', mode='r', offset=off, shape=(n,))
+    x = np.array(pcm[s['start']:s['end']])
+    if s['type'] & 4 and s['link'] < len(samples):
+        r = samples[s['link']]
+        y = np.array(pcm[r['start']:r['end']])
+        k = min(len(x), len(y))
+        x = np.stack([x[:k], y[:k]], axis=1)
+    buf = io.BytesIO()
+    sf.write(buf, x, s['rate'], format='WAV', subtype='PCM_16')
+    return buf.getvalue()
+
+
+NAMES = {}  # (library, a file's name here) -> its own name, for a library whose files are renamed
+
+
+def tree(cache, lib):
+    """The library's files: {path: size} (its listing kept in the cache)."""
+    src = where(lib)
+    if src[0] == 'github':
+        repo = src[1]
+        path = os.path.join(cache, 'trees', repo.replace('/', '__') + '.json')
+        if not os.path.exists(path):
+            save(path, get(f'https://api.github.com/repos/{repo}/git/trees/HEAD?recursive=1', timeout=60,
+                           headers={'Accept': 'application/vnd.github+json'}))
+        t = json.load(open(path, encoding='utf-8'))
+        if t.get('truncated'):
+            print(f'warning: the tree of {repo} is truncated', file=sys.stderr)
+        return {e['path']: e.get('size', 0) for e in t['tree'] if e['type'] == 'blob'}
+    if src[0] == 'archive.org':
+        path = os.path.join(cache, 'trees', f'archive.org__{src[1]}.json')
+        if not os.path.exists(path):
+            save(path, get(f'https://archive.org/metadata/{src[1]}', timeout=60))
+        out = {}
+        for f in json.load(open(path, encoding='utf-8'))['files']:
+            name = src[2](f['name']) if len(src) > 2 else f['name']
+            if name:
+                NAMES[(lib, name)] = f['name']
+                out[name] = int(f.get('size', 0))
+        return out
+    if src[0] == 'zip':
+        with zipfile.ZipFile(whole(cache, lib)) as z:
+            return {i.filename: i.file_size for i in z.infolist() if not i.is_dir()}
+    if src[0] == 'sf2':
+        samples, _ = sf2_of(whole(cache, lib))
+        # Not the right samples of stereo pairs (their left ones bring them), nor ones in a synth's ROM.
+        return {s['file']: 2 * (s['end'] - s['start']) for s in samples if not s['type'] & 0x8002}
+    raise ValueError(f'{lib}: no such source as {src[0]!r}')
 
 
 def local(cache, lib, path):
-    return os.path.join(cache, 'files', lib, *path.split('/'))
+    parts = path.split('/')
+    if any(p in ('', '.', '..') or ':' in p or '\\' in p for p in parts):
+        raise ValueError(f'{lib}: a path not kept in the cache: {path!r}')
+    return os.path.join(cache, 'files', lib, *parts)
 
 
 def download(cache, lib, path):
     dest = local(cache, lib, path)
     if os.path.exists(dest):
         return dest
-    os.makedirs(os.path.dirname(dest), exist_ok=True)
-    url = f'https://raw.githubusercontent.com/{LIBS[lib][0]}/HEAD/' + urllib.parse.quote(path)
-    for attempt in range(4):
-        try:
-            req = urllib.request.Request(url, headers={'User-Agent': 'lemon-jam-pack'})
-            with urllib.request.urlopen(req, timeout=120) as r:
-                data = r.read()
-            tmp = dest + '.part'
-            with open(tmp, 'wb') as f:
-                f.write(data)
-            os.replace(tmp, dest)
-            return dest
-        except Exception as e:
-            if attempt == 3:
-                raise RuntimeError(f'{url}: {e}')
-            time.sleep(2 + attempt * 3)
+    src = where(lib)
+    if src[0] == 'github':
+        data = get(f'https://raw.githubusercontent.com/{src[1]}/HEAD/' + urllib.parse.quote(path))
+    elif src[0] == 'archive.org':
+        data = get(f'https://archive.org/download/{src[1]}/' + urllib.parse.quote(NAMES.get((lib, path), path)),
+                   timeout=300)
+    elif src[0] == 'zip':
+        with zipfile.ZipFile(whole(cache, lib)) as z:
+            data = z.read(path)
+    else:
+        data = sf2_wav(whole(cache, lib), path)
+    save(dest, data)
+    return dest
 
 
 # --- Choosing ---------------------------------------------------------------------------------------------------------
@@ -379,12 +653,13 @@ def name_key(m, base=1):
 
 
 def matches(files, folder, rx):
+    """The files in `folder` whose names `rx` matches (in its subfolders too if `rx` has a '/')."""
     out = []
     for path in files:
         if not path.startswith(folder):
             continue
         rest = path[len(folder):]
-        if '/' in rest:
+        if '/' in rest and '/' not in rx.pattern:
             continue
         m = rx.fullmatch(rest)
         if m:
@@ -397,8 +672,68 @@ def take_of(m):
     return int(r) if r and r.isdigit() else 0
 
 
-def choose_part(files, p):
+def sfz_regions(path):
+    """An SFZ mapping's regions, each a dict of its opcodes over those of its <control> and <group> (enough for the
+    plain mappings read here: no #include or #define)."""
+    text = re.sub(r'//[^\n]*', '', open(path, encoding='utf-8', errors='replace').read())
+    regions, control, group, cur = [], {}, {}, None
+    for chunk in re.split(r'(<\w+>)', text):
+        if chunk.startswith('<'):
+            head = chunk[1:-1]
+            if head == 'control':
+                control = cur = {}
+            elif head in ('global', 'master', 'group'):
+                group = cur = {}
+            elif head == 'region':
+                cur = {}
+                regions.append((dict(control), dict(group), cur))
+            else:
+                cur = None
+            continue
+        if cur is not None:
+            for line in chunk.splitlines():
+                for k, v in re.findall(r'(\w+)=(.*?)(?=\s+\w+=|\s*$)', line.strip()):
+                    cur[k] = v.strip()
+    return [{**c, **g, **r} for c, g, r in regions]
+
+
+def sfz_key(v):
+    """An SFZ key: a MIDI number or a note name (c4 = 60)."""
+    if re.fullmatch(r'-?\d+', v):
+        return int(v)
+    m = re.fullmatch(NOTE, v)
+    return name_key(m)
+
+
+def choose_sfz(files, p, cache):
+    """{key: [path per layer]} from an SFZ mapping: at each key, the recordings `p['at']`'s velocities play (notes
+    where two of them play the same recording are left out)."""
+    sfz = download(cache, p['lib'], p['sfz'])
+    home = p['sfz'].rsplit('/', 1)[0] + '/' if '/' in p['sfz'] else ''
+    regions = {}
+    for r in sfz_regions(sfz):
+        if 'sample' not in r:
+            continue
+        path = home + (r.get('default_path', '') + r['sample']).replace('\\', '/')
+        if path not in files or not path.startswith(p['dir']) or not p['rx'].fullmatch(path.rsplit('/', 1)[-1]):
+            continue
+        key = sfz_key(r.get('pitch_keycenter', r.get('key', '60')))
+        regions.setdefault(key, []).append((int(r.get('lovel', 1)), int(r.get('hivel', 127)), path))
+    out = {}
+    for key, regs in regions.items():
+        layer = [next((path for lo, hi, path in regs if lo <= v <= hi), None) for v in p['at']]
+        if None not in layer and len(set(layer)) == len(layer):
+            out[key] = layer
+    return out
+
+
+def choose_part(files, p, cache):
     """{name key: [path per layer]} for the notes that have every layer wanted."""
+    if p['sfz']:
+        return choose_sfz(files, p, cache)
+    if p['key'] is not None:
+        found = sorted(path for path, _ in matches(files, p['dir'], p['rx']))
+        return {p['key']: found[:1]} if found else {}
     notes = {}
     for path, m in matches(files, p['dir'], p['rx']):
         notes.setdefault(name_key(m), []).append((path, m))
@@ -463,7 +798,7 @@ def plan(cache):
         parts = []
         for p in spec['parts']:
             files = tree(cache, p['lib'])
-            notes = choose_part(files, p)
+            notes = choose_part(files, p, cache)
             if not notes:
                 raise SystemExit(f"{spec['id']}: nothing matches in {p['lib']}:{p['dir']}")
             split = len(spec['parts']) > 1
@@ -495,7 +830,7 @@ def check(cache):
     for spec in INSTRUMENTS:
         for p in spec['parts']:
             files = tree(cache, p['lib'])
-            notes = choose_part(files, p)
+            notes = choose_part(files, p, cache)
             keys = sorted(notes)
             print(f"{spec['id']:14} {len(notes):3d} notes {keys[:1]}..{keys[-1:]}  {p['lib']}:{p['dir']}")
             if not notes:
@@ -523,6 +858,7 @@ def fetch(cache):
     for h in HITS:
         for layer in p['hits'][h['id']]:
             jobs += [(h['lib'], path) for path in layer]
+        jobs += [(h['lib'], h['dir'] + other) for other, _ in h['mix']]
     for lib, (repo, *_rest) in LIBS.items():
         files = tree(cache, lib)
         for name in ('LICENSE', 'LICENSE.md', 'LICENSE.txt', 'license', 'license.txt', 'README.md', 'readme.txt', 'README.txt'):
@@ -554,11 +890,21 @@ def hz_of(key):
 
 
 def onset(x, sr, db=-40.0):
+    """Where the sound starts: the first sample within `db` of the loudest, unless that is only a room's hiss or a
+    breath more than 0.2 s before the note (some recordings lead in with a second of it, which would play as a late
+    note): then 10 ms before the first 10 ms within 30 dB of the loudest 10 ms."""
     a = np.abs(x)
     peak = a.max() if len(a) else 0.0
     if peak <= 0:
         return 0
     i = int(np.argmax(a > peak * 10 ** (db / 20)))
+    w = max(1, int(0.01 * sr))
+    n = len(x) // w
+    if n >= 2:
+        ms = np.mean(x[:n * w].reshape(n, w) ** 2, axis=1)
+        j = int(np.argmax(ms > ms.max() * 10 ** (-30 / 10))) * w
+        if j - i > int(0.2 * sr):
+            i = j - w
     return max(0, i - int(0.002 * sr))
 
 
@@ -591,6 +937,40 @@ def env_db(x, sr, win=0.03, hop=0.01):
     c = np.concatenate([[0.0], np.cumsum(x * x)])
     e = (c[idx + w] - c[idx]) / w
     return 10 * np.log10(e + 1e-12), idx + w // 2
+
+
+def biquad_gain(b, a, w):
+    z = np.exp(-1j * w)
+    return np.abs((b[0] + b[1] * z + b[2] * z * z) / (a[0] + a[1] * z + a[2] * z * z))
+
+
+def heard(y, sr):
+    """`y` weighted roughly as ears weigh loudness, as Lemon Jam's loudness test does (much as LUFS does): less of the
+    deep bass (a 60 Hz high-pass), more of the presence range (+4 dB from 1.5 kHz)."""
+    n = len(y)
+    w = 2 * np.pi * np.fft.rfftfreq(n, 1.0 / sr) / sr
+    w0, q = 2 * np.pi * 60.0 / sr, 0.7
+    al, cw = math.sin(w0) / (2 * q), math.cos(w0)
+    g = biquad_gain([(1 + cw) / 2, -(1 + cw), (1 + cw) / 2], [1 + al, -2 * cw, 1 - al], w)
+    A = 10 ** (4.0 / 40)
+    w0 = 2 * np.pi * 1500.0 / sr
+    al, cw = math.sin(w0) / 2 * math.sqrt(2), math.cos(w0)
+    sa = 2 * math.sqrt(A) * al
+    g = g * biquad_gain([A * ((A + 1) + (A - 1) * cw + sa), -2 * A * ((A - 1) + (A + 1) * cw), A * ((A + 1) + (A - 1) * cw - sa)],
+                        [(A + 1) - (A - 1) * cw + sa, 2 * ((A - 1) - (A + 1) * cw), (A + 1) - (A - 1) * cw - sa], w)
+    return np.fft.irfft(np.fft.rfft(y) * g, n)
+
+
+def heard_db(y, sr, lp):
+    """How loud a note sounds, dB: a held note's loop (`lp`: its start, end and fade), else its loudest 300 ms (three
+    100 ms windows) in its first 1.2 s, as weighted by `heard`."""
+    if lp and lp[2] == 0.0:
+        seg = heard(y[:lp[1] + int(0.1 * sr)], sr)[lp[0]:lp[1]]
+        return 10 * math.log10(float(np.mean(seg * seg)) + 1e-18)
+    seg = heard(y[:int(1.2 * sr)], sr)
+    win = int(0.1 * sr)
+    p = sorted((float(np.mean(seg[k:k + win] ** 2)) for k in range(0, max(1, len(seg) - win), win // 2)), reverse=True)
+    return 10 * math.log10(float(np.mean(p[:3])) + 1e-18)
 
 
 def cmnd(frame, tmax):
@@ -635,6 +1015,13 @@ def pitch(x, sr, key):
                 continue
             lo, hi = max(2, int(tau / 1.06)), min(tmax - 1, int(tau * 1.06) + 1)
             j = lo + int(np.argmin(cm[lo:hi + 1]))
+            if j in (lo, hi):
+                # Its dip lies further off (a recording sung, or resampled, a tone from its name): look 2.5 keys
+                # either way, and give this octave up if it is still not there.
+                lo, hi = max(2, int(tau / 1.16)), min(tmax - 1, int(tau * 1.16) + 1)
+                j = lo + int(np.argmin(cm[lo:hi + 1]))
+                if j in (lo, hi):
+                    continue
             a, b, c3 = cm[j - 1], cm[j], cm[j + 1]
             den = a - 2 * b + c3
             shift = 0.5 * (a - c3) / den if abs(den) > 1e-12 else 0.0
@@ -649,6 +1036,30 @@ def pitch(x, sr, key):
     o = max(set(octs), key=octs.count)
     same = [f for f in found if f[0] == o]
     return o, float(np.median([f[1] for f in same])), float(np.median([f[2] for f in same]))
+
+
+def prime(x, sr, key, span=70.0):
+    """How far a bell's strike note sounds from `key`, in cents: its prime partial, the strongest peak within `span`
+    cents of `key` in its first second (a pitch finder hears the hum an octave down, or the tierce a minor third up).
+    None if no peak there stands 15 dB above its surroundings."""
+    seg = x[int(0.05 * sr):int(1.05 * sr)]
+    if len(seg) < 2048:
+        return None
+    n = 1 << int(np.ceil(np.log2(len(seg) * 4)))
+    mag = np.abs(np.fft.rfft(seg * np.hanning(len(seg)), n))
+    freqs = np.fft.rfftfreq(n, 1.0 / sr)
+    f0 = hz_of(key)
+    band = np.nonzero((freqs > f0 * 2 ** (-span / 1200)) & (freqs < f0 * 2 ** (span / 1200)))[0]
+    near = np.nonzero((freqs > f0 * 2 ** (-2 / 12)) & (freqs < f0 * 2 ** (2 / 12)))[0]
+    if len(band) < 3:
+        return None
+    i = int(band[int(np.argmax(mag[band]))])
+    if i in (band[0], band[-1]) or 20 * math.log10(mag[i] / (float(np.median(mag[near])) + 1e-12)) < 15:
+        return None
+    a, b, c = np.log(mag[i - 1:i + 2] + 1e-12)
+    den = a - 2 * b + c
+    p = 0.5 * (a - c) / den if abs(den) > 1e-12 else 0.0
+    return 1200 * math.log2((i + max(-1.0, min(1.0, p))) * sr / n / f0)
 
 
 def xcorr(seg, ref):
@@ -706,39 +1117,64 @@ def once(y, sr, length):
     return fade_out(fade_in(y, sr), min(0.3 * len(y) / sr, 0.8), sr), None
 
 
-def sus(y, sr, hz, loop, xf):
-    """Loops the steady part of a held note: (samples up to the loop's end, (start, end, 0 dB/s, match)), or None when
-    its steady part is too short. Tries loops from 0.75 to 1.35 times `loop` long, starting 0.15 to 0.7 s in (later in a
-    note that swells slowly)."""
+def dip(y, s, end, X):
+    """How far the loop s..end, its end crossfaded into the part before s as it will play, falls below its usual level
+    somewhere (its quietest twelfth against the median one), dB."""
+    X = min(X, int(0.45 * (end - s)), s - 8)
+    seg = y[s:end].copy()
+    seg[len(seg) - X:] = crossfade(seg[len(seg) - X:], y[s - X:s])
+    edges = np.linspace(0, len(seg), 13).astype(int)
+    lv = [10 * math.log10(float(np.mean(seg[a:b] ** 2)) + 1e-18) for a, b in zip(edges[:-1], edges[1:])]
+    return float(np.median(lv) - min(lv))
+
+
+def sus(y, sr, hz, loop, xf, steady=7.0, start=(0.15, 0.7)):
+    """Loops the steady part of a held note (the part at most `steady` dB below its loudest): (samples up to the loop's
+    end, (start, end, 0 dB/s, match)), or None when its steady part is too short. Tries loops from 0.75 to 1.35 times
+    `loop` long, starting `start` seconds in (later in a note that swells slowly), and takes the one whose ends match
+    best, less for each dB past 3 that it dips somewhere (a falter in the playing, or a crossfade whose two sides a
+    vibrato has put out of step), which would sound each time round."""
     n = len(y)
     e, centres = env_db(y, sr)
-    above = np.where(e >= e.max() - 7)[0]
+    above = np.where(e >= e.max() - steady)[0]
     a_end, r_start = int(centres[above[0]]), int(centres[above[-1]])
     P = sr / hz
     W = int(max(2 * P, 0.03 * sr))
     X = int(xf * sr)
-    s_lo = max(int(0.15 * sr), a_end + int(0.06 * sr), X + W + 8)
+    s_lo = max(int(start[0] * sr), a_end + int(0.06 * sr), X + W + 8)
     room = r_start - int(1.5 * P) - W - 8
     L0 = int(loop * sr)
     best = None
     for L in np.linspace(0.75 * L0, 1.35 * L0, 13).astype(int):
         # (A note that swells slowly starts its loop later.)
-        s_hi = min(max(int(0.7 * sr), s_lo + int(0.3 * sr)), room - L)
+        s_hi = min(max(int(start[1] * sr), s_lo + int(0.3 * sr)), room - L)
         if s_hi < s_lo:
             continue
         for s in np.linspace(s_lo, s_hi, 5).astype(int):
             end, score = ncc_best(y, s, s + L - int(1.5 * P), s + L + int(1.5 * P), W)
-            if best is None or score > best[2]:
-                best = (int(s), end, score)
+            value = score - 0.04 * max(0.0, dip(y, s, end, X) - 3.0)
+            if best is None or value > best[3]:
+                best = (int(s), end, score, value)
     if best is None:
         L = min(room - s_lo, int(1.35 * L0))
         if L < int(0.15 * sr):
             return None
         end, score = ncc_best(y, s_lo, s_lo + L - int(1.5 * P), s_lo + L + int(1.5 * P), W)
-        best = (s_lo, end, score)
-    s, end, score = best
+        best = (s_lo, end, score, score)
+    s, end, score, _ = best
     X = min(X, int(0.45 * (end - s)), s - 8)
     out = y[:end].copy()
+    # A loop whose level drifts (a note that swells or fades as it is held) would pump each time round: its level is
+    # ramped against the drift, the slope of a line through its level (so a reed's beating or a voice's vibrato,
+    # which come and go, do not count), by 6 dB across the loop at most.
+    hop = max(int(0.02 * sr), int(2 * P))
+    at = np.arange(s, end - hop, hop)
+    if len(at) >= 4:
+        db = np.array([10 * math.log10(float(np.mean(y[i:i + hop] ** 2)) + 1e-18) for i in at])
+        db = np.maximum(db, db.max() - 30.0)
+        rise = max(-6.0, min(6.0, float(np.polyfit((at - s) / (end - s), db, 1)[0])))
+        if abs(rise) > 1.0:
+            out[s:end] *= 10 ** (-rise / 20 * np.arange(end - s) / (end - s))
     out[end - X:end] = crossfade(out[end - X:end], y[s - X:s])
     return fade_in(out, sr), (s, end, 0.0, score)
 
@@ -849,14 +1285,31 @@ def pack(cache, repo):
             off = 0 if part_spec['base'] is not None else (max(set(octs), key=octs.count) if octs else 0)
             for (key, (paths, audio)), v in zip(loaded.items(), votes):
                 true = key + named + 12 * off
-                clear = v[2] < 0.3 and v[0] == off
-                cents = v[1] if spec['tune'] and clear and abs(v[1]) < 50 else 0.0
+                if spec['tune'] == 'prime':
+                    x, sr = audio[-1]
+                    c = prime(x[onset(x, sr):], sr, true + part_spec['cents'] / 100)
+                    clear = c is not None
+                    cents = part_spec['cents'] + (c if clear else 0.0)
+                    v = (off, cents, 0.0 if clear else 1.0)
+                else:
+                    clear = v[2] < 0.3 and v[0] == off
+                    cents = v[1] if spec['tune'] and clear else part_spec['cents']
+                # A note half a key or more from its name (played out of tune, or named wrong) goes under the key it
+                # is nearest to.
+                moved = round(cents / 100)
+                if moved:
+                    true += moved
+                    cents -= 100 * moved
+                    report.append(f"  ~ {sid}: {os.path.basename(paths[0])} sounds {v[1]:+.0f} cents from its name; "
+                                  f"it is key {true}")
                 if v[0] != off and v[2] < 0.15:
                     report.append(f"  ! {sid}: {os.path.basename(paths[0])} sounds {12 * (v[0] - off):+d} keys off")
                 if part_spec['lo'] <= true <= part_spec['hi']:
                     notes.append((true, cents, paths, audio, pi))
             report.append(f"  {sid}: {part_spec['dir']} names are {named + 12 * off:+d} keys from C4 = 60")
-        notes.sort(key=lambda n: n[0])
+        # Two recordings of one key (one moved there): the one in better tune.
+        notes.sort(key=lambda n: (n[0], abs(n[1])))
+        notes = [n for i, n in enumerate(notes) if i == 0 or n[0] != notes[i - 1][0]]
         if len(spec['parts']) > 1:
             keep = set(spaced([n[0] for n in notes], spec['step']))
             notes = [n for n in notes if n[0] in keep]
@@ -872,7 +1325,7 @@ def pack(cache, repo):
                 keep_s = {'sus': 6.0, 'ring': lengths(spec, true) + 0.3, 'once': lengths(spec, true) + 0.1}[kind]
                 y = resample(x[:int(keep_s * sr)], sr, rate)
                 if kind == 'sus':
-                    res = sus(y, rate, hz, spec['loop'], spec['xf'])
+                    res = sus(y, rate, hz, spec['loop'], spec['xf'], spec['steady'], spec['start'])
                 elif kind == 'ring':
                     res = ring(y, rate, hz, lengths(spec, true), spec['loop'], spec['xf'], by_key(spec['floor'], true))
                 else:
@@ -885,17 +1338,14 @@ def pack(cache, repo):
                 made += row
             else:
                 report.append(f"  ! {sid}: {os.path.basename(paths[0])}: its steady part is too short to loop; left out")
-        # Each one's loudness: a held note's loop, else its loudest 50 ms.
+        if not made:
+            print('\n'.join(report))
+            raise SystemExit(f'{sid}: none of its notes could be made')
+        # Each one's loudness as ears hear it: a held note's loop, else its loudest 300 ms.
         for m in made:
-            y, lp = m['y'], m['lp']
-            if lp and lp[2] == 0.0:
-                seg = y[lp[0]:lp[1]]
-                m['db'] = 10 * math.log10(float(np.mean(seg * seg)) + 1e-18)
-            else:
-                e, _ = env_db(y, rate, win=0.05, hop=0.005)
-                m['db'] = float(e.max())
-        # A split's parts brought to one level; then a note far louder or quieter than its neighbours (at the same
-        # velocity) brought to within 3 dB of them.
+            m['db'] = heard_db(m['y'], rate, m['lp'])
+        # A split's parts brought to one level; then each note brought to within 1.5 dB of the line its velocity's
+        # notes make across the keys (so the instrument plays evenly, a register louder than another as it was).
         top = [m for m in made if m['layer'] == m['layers'] - 1]
         if len(spec['parts']) > 1:
             overall = float(np.median([m['db'] for m in top]))
@@ -916,15 +1366,23 @@ def pack(cache, repo):
                 for m in made:
                     if m['layer'] == layer:
                         m['gain'] += adj
+        # The line a layer's notes make (level against key) is fitted so that a note far off it does not pull it (the
+        # median of the slopes between pairs of notes: Theil-Sen), and it tilts by 1.4 dB an octave at most (a flute's
+        # low notes, recorded 30 dB below its high ones, made playable).
         for layer in sorted({m['layer'] for m in made}):
-            row = sorted((m for m in made if m['layer'] == layer), key=lambda m: m['key'])
-            lv = [m['db'] + m['gain'] for m in row]
-            for i, m in enumerate(row):
-                near = lv[max(0, i - 2):i] + lv[i + 1:i + 3]
-                if len(near) >= 2:
-                    over = lv[i] - float(np.median(near))
-                    if abs(over) > 3.0:
-                        m['gain'] -= over - math.copysign(3.0, over)
+            row = [m for m in made if m['layer'] == layer]
+            if len(row) < 3:
+                continue
+            keys = np.array([m['key'] for m in row], dtype=float)
+            lv = np.array([m['db'] + m['gain'] for m in row])
+            slopes = [(lv[j] - lv[i]) / (keys[j] - keys[i])
+                      for i in range(len(row)) for j in range(i + 1, len(row)) if keys[j] != keys[i]]
+            slope = max(-0.12, min(0.12, float(np.median(slopes)))) if slopes else 0.0
+            icpt = float(np.median(lv - slope * keys))
+            for m, k, level in zip(row, keys, lv):
+                over = level - (icpt + slope * k)
+                if abs(over) > 1.5:
+                    m['gain'] -= over - math.copysign(1.5, over)
         for m in made:
             m['y'] = m['y'] * 10 ** (m['gain'] / 20)
         peak = max(np.max(np.abs(m['y'])) for m in made)
@@ -965,6 +1423,11 @@ def pack(cache, repo):
             for path in layer:
                 x, sr = read(local(cache, h['lib'], path))
                 x = x[onset(x, sr, -35):]
+                for other, db in h['mix']:
+                    o, osr = read(local(cache, h['lib'], h['dir'] + other))
+                    o = resample(o[onset(o, osr, -35):], osr, sr)
+                    n = max(len(x), len(o))
+                    x = np.pad(x, (0, n - len(x))) + 10 ** (db / 20) * np.pad(o, (0, n - len(o)))
                 x = x[:int((h['length'] + 0.1) * sr)]
                 y = resample(x, sr, h['rate'])
                 y, _ = once(y, h['rate'], h['length'])

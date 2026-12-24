@@ -27,7 +27,7 @@ Contents
   9. Steinberg ASIO® SDK (GNU GPL, version 3)
   10. Cantarell font (SIL Open Font License 1.1)
   11. LAME (GNU LGPL, version 2 or later)
-  12. Lemon Jam's recordings (CC0 1.0 and the Unlicense)
+  12. Lemon Jam's recordings (CC0 1.0, the Unlicense and CC BY 4.0)
   13. The Rust crates in Cargo.lock
 
 -------------------------------------------------------------------------------
@@ -866,18 +866,22 @@ necessary.  Here is a sample; alter the names:
 That's all there is to it!
 
 -------------------------------------------------------------------------------
-12. Lemon Jam's recordings (CC0 1.0 and the Unlicense)
+12. Lemon Jam's recordings (CC0 1.0, the Unlicense and CC BY 4.0)
 -------------------------------------------------------------------------------
 
 Many of Lemon Jam's instruments and drum kits play recordings from the free
 sample libraries below: trimmed, looped, levelled and resampled into the FLAC
 files in plugins/lemon-jam/samples, which are built into the program and the
-Lemon Jam plugin. Their makers put them in the public domain, with the Creative
-Commons CC0 1.0 Universal dedication
+Lemon Jam plugin. Most of their makers put them in the public domain, with the
+Creative Commons CC0 1.0 Universal dedication
 (https://creativecommons.org/publicdomain/zero/1.0/) or, for the steel drum,
-the Unlicense (https://unlicense.org). Neither asks for a notice or credit;
-they are listed here with thanks, and plugins/lemon-jam/samples/CREDITS.md says
-which instruments come from which library.
+the Unlicense (https://unlicense.org); the bass clarinet's, from the
+University of Iowa, are in the public domain outright. None of these asks for a
+notice or credit; they are listed here with thanks, and
+plugins/lemon-jam/samples/CREDITS.md says which instruments come from which
+library. The Rhodes electric piano's and the dizi's recordings are under the
+Creative Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/), and their credits are below.
 
 - Versilian Community Sample Library, by Versilian Studios
   (https://github.com/sgossner/VCSL): CC0 1.0.
@@ -904,6 +908,55 @@ which instruments come from which library.
   (https://github.com/sfzinstruments/dsmolken.double-bass): CC0 1.0.
 - jSteelDrum, by jlearman
   (https://github.com/sfzinstruments/jlearman.SteelDrum): the Unlicense.
+- Emilyguitar, by D. Smolken (Karoryfer Samples)
+  (https://github.com/sfzinstruments/karoryfer.emilyguitar): CC0 1.0.
+- Black And Green Guitars, by Karoryfer Lecolds, recorded by Brian Wood
+  (https://github.com/sfzinstruments/karoryfer.black-and-green-guitars):
+  CC0 1.0.
+- Black And Blue Basses, by Karoryfer Samples
+  (https://github.com/sfzinstruments/karoryfer.black-and-blue-basses): CC0 1.0.
+- Ganjo, by itsclipping (https://github.com/sfzinstruments/ganjo): CC0 1.0.
+- The Martin HD28 guitar of the Discord SFZ GM Bank, by Jeff Learman
+  (https://github.com/sfzinstruments/Discord-SFZ-GM-Bank): CC0 1.0.
+- Spanish classical guitar, by the FreePats project
+  (https://github.com/freepats/spanish-classical-guitar): CC0 1.0.
+- Ukulele, by Mateusz Dąbrowski for FreePats
+  (https://github.com/freepats/ukulele1): CC0 1.0.
+- Button accordion HN, recorded by Jeff Stauffer and made into a sound bank by
+  michael02022 for FreePats (https://github.com/freepats/button-accordion-HN):
+  CC0 1.0.
+- Caveman Cosmonaut, by Karoryfer Lecolds
+  (https://github.com/sfzinstruments/karoryfer.caveman-cosmonaut): CC0 1.0.
+- SpectMorph instruments, by Stefan Westerfeld
+  (https://github.com/swesterfeld/spectmorph-instruments): the voices of
+  Claudia, Mirko and Sven, CC0 1.0; the bass clarinet, from the University of
+  Iowa Electronic Music Studios' Musical Instrument Samples, public domain.
+- Hang tuned in D minor, by FreePats, played by Mar and recorded by Gonzalo and
+  Roberto (https://github.com/freepats/hang-D-minor): CC0 1.0.
+- The tabla of Sonic Pi's samples, recorded by dio_333 for Freesound
+  (https://github.com/sonic-pi-net/sonic-pi): CC0 1.0.
+- Westerkerk Carillon Sample Library, by James Forrest, Peabody Essex Museum
+  (https://archive.org/details/PeabodyEssexMuseum-WesterkerkCarillonSampleLibrary):
+  CC0 1.0.
+- A Sampled Celesta, by Neil Bickford
+  (https://gitlab.com/echoparallax/a-sampled-celesta): CC0 1.0.
+
+The Rhodes electric piano: samples are from jRhodes3d -
+https://github.com/sfzinstruments/jlearman.jRhodes3d, by Jeffrey Learman, taken
+from its jRhodes3c edition (https://github.com/sfzinstruments/jlearman.jRhodes3c)
+and licensed under the Creative Commons Attribution 4.0 International licence
+(https://creativecommons.org/licenses/by/4.0/). Lemon Jam plays them trimmed,
+looped, levelled and resampled. The licence's text is at the address above; it
+comes with no warranty, and these recordings are offered as they are.
+
+The dizi: its recordings are from the Dizi Fingering Dataset: Acoustic
+Impedance and Audio Spectra, with Sound Files -
+https://zenodo.org/records/6333932, by Hsien Han Ng, Yi Xian Tan, Teck Seng Ng
+and Chen Jer-Ming, licensed under the Creative Commons Attribution 4.0
+International licence (https://creativecommons.org/licenses/by/4.0/). Lemon Jam
+plays the standard fingering of each note with the membrane on, trimmed,
+looped, levelled and resampled. The licence's text is at the address above; it
+comes with no warranty, and these recordings are offered as they are.
 
 -------------------------------------------------------------------------------
 13. The Rust crates in Cargo.lock

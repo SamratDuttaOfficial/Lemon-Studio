@@ -165,9 +165,13 @@ const fn env(a: f32, d: f32, s: f32, r: f32) -> Adsr {
 // The instruments' starting points.
 
 const STEEL: Pluck = Pluck { bright: 0.65, decay: 4.0, damp: 0.35, pick: 0.15, body: pluck::GUITAR_BODY, body_mix: 0.55, ..Pluck::new() };
-const FINGER: Pluck = Pluck { excite: Excite::Finger, bright: 0.45, decay: 4.5, damp: 0.45, pick: 0.2, body_mix: 0.6, ..STEEL };
-const NYLON: Pluck = Pluck { body: pluck::NYLON_BODY, bright: 0.4, decay: 3.5, damp: 0.55, pick: 0.22, ..FINGER };
-const ELECTRIC: Pluck = Pluck { bright: 0.55, decay: 5.0, damp: 0.4, pick: 0.2, pickup: 0.12, release: 0.2, ..Pluck::new() };
+/// The recorded acoustic guitars (a steel-string and a nylon-string): a note rings while its key is down.
+const ACOUSTIC: Sound = recorded(Sampled::new(&recs::ACOUSTIC)).amp(0.001, 1.0, 1.0, 0.35);
+const CLASSICAL: Sound = recorded(Sampled::new(&recs::NYLON)).amp(0.001, 1.0, 1.0, 0.35);
+/// The recorded electric guitars (a solid body and a hollow one): a note rings while its key is down, and a hand stops
+/// the strings when it comes up.
+const SOLID: Sound = recorded(Sampled::new(&recs::GUITAR)).amp(0.001, 1.0, 1.0, 0.25);
+const HOLLOW: Sound = recorded(Sampled::new(&recs::GUITAR_HOLLOW)).amp(0.001, 1.0, 1.0, 0.25);
 const BASS: Pluck = Pluck {
     excite: Excite::Finger,
     bright: 0.35,
@@ -177,19 +181,6 @@ const BASS: Pluck = Pluck {
     pickup: 0.15,
     release: 0.08,
     ..Pluck::new()
-};
-
-/// A tine electric piano: a slow carrier with a barking modulator, and a bell from the tine.
-const TINE: Fm = Fm {
-    ops: [
-        Op::new(1.0, 1.0, env(0.002, 3.5, 0.0, 0.4), 0.3),
-        Op::new(1.0, 0.16, env(0.001, 1.2, 0.12, 0.3), 0.8),
-        Op::new(1.003, 0.45, env(0.001, 2.5, 0.0, 0.4), 0.3),
-        Op::new(14.0, 0.05, env(0.001, 0.25, 0.0, 0.1), 0.9),
-    ],
-    algo: Algo::Pairs,
-    feedback: 0.0,
-    level: 0.9,
 };
 
 const FLUTE: Formant = Formant {
@@ -362,14 +353,25 @@ pub const PRESETS: &[Preset] = &[
             .fx(FX.verb(0.5, 0.9).echo(0.25, 0.75, 0.45).ping()),
         "Notes that float away in echoes",
     ),
-    p("ep-tine", "Tine electric piano", "Electric piano", Keys, 5, Sound::new(Engine::Fm(TINE)).fx(FX.autopan(0.3, 4.0).verb(0.15, 0.4)), "Warm, bell-like 70s electric piano"),
+    p(
+        "ep-tine",
+        "Tine electric piano",
+        "Electric piano",
+        Keys,
+        5,
+        recorded(Sampled::new(&recs::RHODES)).vel(0.6).amp(0.001, 1.0, 1.0, 0.35).fx(FX.autopan(0.3, 4.0).verb(0.15, 0.4)),
+        "Warm, bell-like 70s electric piano",
+    ),
     p(
         "ep-suitcase",
         "Suitcase tremolo",
         "Electric piano",
         Keys,
         5,
-        Sound::new(Engine::Fm(TINE)).fx(FX.autopan(0.6, 5.0).amp(Drive::Warm, 0.2, false).verb(0.15, 0.4)),
+        recorded(Sampled::new(&recs::RHODES))
+            .vel(0.6)
+            .amp(0.001, 1.0, 1.0, 0.35)
+            .fx(FX.autopan(0.6, 5.0).amp(Drive::Warm, 0.2, false).verb(0.15, 0.4)),
         "Electric piano swirling left and right",
     ),
     p(
@@ -378,16 +380,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric piano",
         Keys,
         5,
-        Sound::new(Engine::Fm(Fm {
-            ops: [
-                Op::new(1.0, 1.0, env(0.001, 2.5, 0.0, 0.5), 0.3),
-                Op::new(1.0, 0.25, env(0.001, 0.9, 0.1, 0.4), 0.7),
-                Op::new(1.0, 0.5, env(0.001, 2.0, 0.0, 0.5), 0.3),
-                Op::new(14.0, 0.08, env(0.001, 0.15, 0.0, 0.1), 1.0),
-            ],
-            ..TINE
-        }))
-        .fx(FX.chorus(0.35, 0.6).verb(0.2, 0.5)),
+        recorded(Sampled::new(&recs::FM_PIANO)).vel(0.6).amp(0.001, 1.0, 1.0, 0.4).fx(FX.chorus(0.35, 0.6).verb(0.2, 0.5)),
         "Glassy, chorused ballad keys",
     ),
     p(
@@ -416,7 +409,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric piano",
         Keys,
         5,
-        Sound::new(Engine::Fm(TINE)).fx(FX.lofi(0.5).eq(0.0, 0.0, 800.0, -4.0).verb(0.15, 0.4)),
+        recorded(Sampled::new(&recs::RHODES)).vel(0.6).amp(0.001, 1.0, 1.0, 0.35).fx(FX.lofi(0.5).eq(0.0, 0.0, 800.0, -4.0).verb(0.15, 0.4)),
         "Jazzy electric piano off an old record",
     ),
     p(
@@ -464,10 +457,7 @@ pub const PRESETS: &[Preset] = &[
         "Organ",
         Keys,
         4,
-        Sound::new(Engine::Organ(Organ { click: 0.0, pipe: 1.0, ..Organ::new([0.8, 0.3, 1.0, 0.8, 0.5, 0.6, 0.3, 0.2, 0.4]) }))
-            .amp(0.06, 1.0, 1.0, 0.5)
-            .spread(0.2)
-            .fx(FX.verb(0.5, 1.0)),
+        recorded(Sampled::new(&recs::ORGAN)).vel(0.0).amp(0.03, 1.0, 1.0, 0.6).spread(0.2).fx(FX.verb(0.5, 1.0)),
         "Huge pipes in a stone cathedral",
     ),
     p(
@@ -476,10 +466,7 @@ pub const PRESETS: &[Preset] = &[
         "Organ",
         Keys,
         5,
-        Sound::new(Engine::Organ(Organ { click: 0.2, drive: 0.2, ..Organ::new([0.0, 0.0, 1.0, 1.0, 0.5, 1.0, 0.0, 0.6, 0.4]) }))
-            .amp(0.002, 1.0, 1.0, 0.05)
-            .vibrato(6.0, 15.0, 0.0)
-            .fx(FX.verb(0.15, 0.35)),
+        recorded(Sampled::new(&recs::COMBO_ORGAN)).vel(0.0).amp(0.002, 1.0, 1.0, 0.05).vibrato(6.0, 15.0, 0.0).fx(FX.verb(0.15, 0.35)),
         "Thin, reedy garage-band organ",
     ),
     p(
@@ -513,18 +500,18 @@ pub const PRESETS: &[Preset] = &[
         "Snappy, percussive funk keys",
     ),
     // Guitars.
-    p("acoustic-steel", "Steel-string", "Acoustic guitar", Guitars, 4, plucked(STEEL).fx(FX.verb(0.15, 0.4)), "Bright strummed acoustic").strum("standard"),
+    p("acoustic-steel", "Steel-string", "Acoustic guitar", Guitars, 4, ACOUSTIC.fx(FX.verb(0.15, 0.4)), "Bright strummed acoustic").strum("standard"),
     p(
         "acoustic-finger",
         "Fingerpicked",
         "Acoustic guitar",
         Guitars,
         4,
-        plucked(FINGER).vel(0.6).fx(FX.verb(0.2, 0.45)),
+        ACOUSTIC.vel(0.6).fx(FX.eq(0.5, 0.0, 800.0, -1.0).verb(0.2, 0.45)),
         "Warm, gentle fingerstyle",
     )
     .strum("standard"),
-    p("acoustic-nylon", "Nylon classical", "Acoustic guitar", Guitars, 4, plucked(NYLON).fx(FX.verb(0.22, 0.5)), "Soft classical and bossa nova guitar")
+    p("acoustic-nylon", "Nylon classical", "Acoustic guitar", Guitars, 4, CLASSICAL.fx(FX.verb(0.22, 0.5)), "Soft classical and bossa nova guitar")
         .strum("standard"),
     p(
         "acoustic-twelve",
@@ -542,7 +529,7 @@ pub const PRESETS: &[Preset] = &[
         "Acoustic guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.35, decay: 3.5, damp: 0.5, ..FINGER }).vel(0.5).fx(FX.verb(0.28, 0.5).eq(1.0, 0.0, 800.0, -2.0)),
+        ACOUSTIC.vel(0.5).fx(FX.verb(0.28, 0.5).eq(1.0, 0.0, 800.0, -2.0)),
         "Quiet, close guitar for soft songs",
     )
     .strum("standard"),
@@ -552,11 +539,12 @@ pub const PRESETS: &[Preset] = &[
         "Acoustic guitar",
         Guitars,
         4,
-        plucked(Pluck { excite: Excite::Pick, bright: 0.75, decay: 2.5, pick: 0.12, damp: 0.4, ..NYLON }).fx(FX.verb(0.15, 0.35)),
+        // Played hard near the bridge: brighter and drier, and stopped short.
+        CLASSICAL.amp(0.001, 1.0, 1.0, 0.15).fx(FX.eq(0.0, 1.0, 2500.0, 3.0).verb(0.15, 0.35)),
         "Fiery, bright nylon strings",
     )
     .strum("standard"),
-    p("electric-clean", "Clean", "Electric guitar", Guitars, 4, plucked(ELECTRIC).fx(FX.amp(Drive::Warm, 0.15, true).verb(0.18, 0.45)), "Clear electric guitar")
+    p("electric-clean", "Clean", "Electric guitar", Guitars, 4, SOLID.fx(FX.amp(Drive::Warm, 0.15, true).verb(0.18, 0.45)), "Clear electric guitar")
         .strum("standard"),
     p(
         "electric-chorus",
@@ -564,7 +552,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(ELECTRIC).fx(FX.amp(Drive::Warm, 0.1, true).chorus(0.5, 0.8).echo(0.15, 0.75, 0.25).verb(0.25, 0.5)),
+        SOLID.fx(FX.amp(Drive::Warm, 0.1, true).chorus(0.5, 0.8).echo(0.15, 0.75, 0.25).verb(0.25, 0.5)),
         "Shimmering 80s clean guitar",
     )
     .strum("standard"),
@@ -574,7 +562,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.6, pickup: 0.15, ..ELECTRIC }).fx(FX.amp(Drive::Crunch, 0.55, true).eq(1.0, 1.0, 800.0, 0.0).verb(0.15, 0.4)),
+        SOLID.fx(FX.amp(Drive::Crunch, 0.55, true).eq(1.0, 1.0, 800.0, 0.0).verb(0.15, 0.4)),
         "An amp just breaking up: classic rock",
     )
     .strum("standard")
@@ -585,7 +573,8 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { decay: 7.0, ..ELECTRIC })
+        SOLID
+            .amp(0.001, 1.0, 1.0, 0.35)
             .poly(6)
             .vibrato(5.5, 12.0, 0.45)
             .fx(FX.amp(Drive::Lead, 0.7, true).echo(0.25, 0.75, 0.35).verb(0.25, 0.55)),
@@ -599,8 +588,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.7, decay: 3.0, pick: 0.1, pickup: 0.1, ..ELECTRIC })
-            .fx(FX.amp(Drive::Metal, 0.8, true).eq(1.5, -3.0, 700.0, 1.0).verb(0.08, 0.3)),
+        SOLID.amp(0.001, 1.0, 1.0, 0.08).fx(FX.amp(Drive::Metal, 0.8, true).eq(1.5, -3.0, 700.0, 1.0).verb(0.08, 0.3)),
         "Tight, heavy, scooped chugs",
     )
     .strum("standard")
@@ -611,7 +599,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(ELECTRIC).fx(FX.amp(Drive::Fuzz, 0.7, true).verb(0.15, 0.4)),
+        SOLID.fx(FX.amp(Drive::Fuzz, 0.7, true).verb(0.15, 0.4)),
         "Thick, woolly 60s and 70s fuzz",
     )
     .strum("standard")
@@ -622,7 +610,8 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { decay: 7.0, ..ELECTRIC }).fx(FX.amp(Drive::Warm, 0.1, true).chorus(0.2, 0.3).echo(0.4, 0.75, 0.55).ping().verb(0.55, 1.0)),
+        // The notes swell in, as a player rolling the volume knob up.
+        SOLID.amp(0.35, 1.0, 1.0, 1.0).fx(FX.amp(Drive::Warm, 0.1, true).chorus(0.2, 0.3).echo(0.4, 0.75, 0.55).ping().verb(0.55, 1.0)),
         "Guitar dissolving into echoes: post-rock",
     )
     .strum("standard"),
@@ -632,7 +621,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.7, pickup: 0.08, ..ELECTRIC }).fx(FX.amp(Drive::Warm, 0.2, true).tremolo(0.6, 6.0).verb(0.3, 0.5)),
+        HOLLOW.fx(FX.amp(Drive::Warm, 0.2, true).tremolo(0.6, 6.0).verb(0.3, 0.5)),
         "Twangy, wobbling guitar: surf and westerns",
     )
     .strum("standard"),
@@ -642,8 +631,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.7, decay: 1.5, release: 0.06, pickup: 0.07, ..ELECTRIC })
-            .fx(FX.amp(Drive::Warm, 0.15, true).phaser(0.25, 1.2).verb(0.1, 0.3)),
+        SOLID.amp(0.001, 0.5, 0.25, 0.06).fx(FX.amp(Drive::Warm, 0.15, true).phaser(0.25, 1.2).verb(0.1, 0.3)),
         "Short, bright, choppy chords",
     )
     .strum("standard"),
@@ -653,7 +641,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.7, course: 0.4, course_cents: 1200.0, ..ELECTRIC }).fx(FX.amp(Drive::Warm, 0.15, true).chorus(0.3, 0.6).verb(0.2, 0.45)),
+        HOLLOW.fx(FX.amp(Drive::Warm, 0.15, true).chorus(0.3, 0.6).verb(0.2, 0.45)),
         "Ringing, chiming indie guitar",
     )
     .strum("standard"),
@@ -663,7 +651,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.5, pickup: 0.2, ..ELECTRIC })
+        SOLID
             .vibrato(5.0, 10.0, 0.5)
             .fx(FX.amp(Drive::Crunch, 0.4, true).echo(0.1, 0.5, 0.2).verb(0.2, 0.45)),
         "Warm, slightly dirty neck pickup",
@@ -675,7 +663,8 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.4, decay: 6.0, ..ELECTRIC })
+        HOLLOW
+            .amp(0.01, 1.0, 1.0, 0.6)
             .fx(FX.amp(Drive::Warm, 0.1, true).chorus(0.45, 0.5).echo(0.2, 1.0, 0.35).verb(0.55, 0.85).eq(0.0, 0.0, 800.0, -2.0)),
         "Slow, soft guitar drowned in reverb: dream pop",
     )
@@ -686,7 +675,7 @@ pub const PRESETS: &[Preset] = &[
         "Electric guitar",
         Guitars,
         4,
-        plucked(Pluck { bright: 0.6, decay: 0.6, release: 0.03, pickup: 0.08, ..ELECTRIC }).fx(FX.echo(0.1, 0.5, 0.2).verb(0.15, 0.35)),
+        SOLID.amp(0.001, 0.3, 0.0, 0.03).fx(FX.amp(Drive::Warm, 0.1, true).echo(0.1, 0.5, 0.2).verb(0.15, 0.35)),
         "Short off-beat chops",
     )
     .strum("standard"),
@@ -696,8 +685,7 @@ pub const PRESETS: &[Preset] = &[
         "Ukulele",
         Guitars,
         5,
-        plucked(Pluck { excite: Excite::Finger, bright: 0.5, decay: 2.2, damp: 0.5, pick: 0.2, body: pluck::SMALL_BODY, body_mix: 0.6, ..Pluck::new() })
-            .fx(FX.verb(0.15, 0.35)),
+        recorded(Sampled::new(&recs::UKULELE)).amp(0.001, 1.0, 1.0, 0.3).fx(FX.verb(0.15, 0.35)),
         "Sunny four-string strums",
     )
     .strum("ukulele"),
@@ -717,22 +705,33 @@ pub const PRESETS: &[Preset] = &[
         "Bluegrass banjo",
         "Banjo",
         Guitars,
-        5,
-        plucked(Pluck { bright: 0.85, decay: 1.6, damp: 0.35, pick: 0.1, body: pluck::BANJO_BODY, body_mix: 0.7, ..Pluck::new() })
-            .fx(FX.verb(0.12, 0.3)),
-        "Twangy, rolling five-string",
+        4,
+        recorded(Sampled::new(&recs::BANJO)).amp(0.001, 1.0, 1.0, 0.3).fx(FX.verb(0.12, 0.3)),
+        "Twangy, rolling banjo",
     )
     .strum("banjo"),
     // Bass.
-    p("bass-finger", "Fingered", "Bass guitar", Bass, 3, plucked(BASS).mono(false, 0.0).fx(FX.amp(Drive::Warm, 0.2, false).eq(2.0, 0.0, 800.0, -2.0)), "Round, warm electric bass")
-        .root(),
+    p(
+        "bass-finger",
+        "Fingered",
+        "Bass guitar",
+        Bass,
+        3,
+        recorded(Sampled::new(&recs::BASS))
+            .amp(0.001, 1.0, 1.0, 0.12)
+            .mono(false, 0.0)
+            .fx(FX.amp(Drive::Warm, 0.2, false).eq(2.0, 0.0, 800.0, -2.0)),
+        "Round, warm electric bass",
+    )
+    .root(),
     p(
         "bass-pick",
         "Picked",
         "Bass guitar",
         Bass,
         3,
-        plucked(Pluck { excite: Excite::Pick, bright: 0.6, decay: 3.0, damp: 0.45, pick: 0.12, pickup: 0.1, release: 0.06, ..BASS })
+        recorded(Sampled::new(&recs::BASS_PICK))
+            .amp(0.001, 1.0, 1.0, 0.1)
             .mono(false, 0.0)
             .fx(FX.amp(Drive::Warm, 0.3, false).eq(1.5, 1.0, 800.0, 0.0)),
         "Punchy rock bass played with a pick",
@@ -770,7 +769,12 @@ pub const PRESETS: &[Preset] = &[
         "Bass guitar",
         Bass,
         3,
-        plucked(Pluck { bright: 0.4, decay: 5.0, damp: 0.4, pickup: 0.18, ..BASS }).mono(true, 0.08).fx(FX.chorus(0.3, 0.4).verb(0.12, 0.35)),
+        // The fingered bass, sliding from note to note as on a neck with no frets.
+        recorded(Sampled::new(&recs::BASS))
+            .amp(0.001, 1.0, 1.0, 0.2)
+            .mono(true, 0.08)
+            .vibrato(5.0, 9.0, 0.4)
+            .fx(FX.chorus(0.3, 0.4).verb(0.12, 0.35)),
         "Singing bass that slides between notes",
     )
     .root(),
@@ -1515,7 +1519,15 @@ pub const PRESETS: &[Preset] = &[
         recorded(Sampled::new(&recs::GLOCKENSPIEL)).amp(0.001, 1.0, 1.0, 1.5).fx(FX.verb(0.3, 0.6)),
         "Tiny, sparkling bells",
     ),
-    p("celesta", "Celesta", "Celesta", Mallets, 6, Sound::new(Engine::Modal(modal(modal::CELESTA))).fx(FX.verb(0.3, 0.6)), "Magical, fairy-tale bells"),
+    p(
+        "celesta",
+        "Celesta",
+        "Celesta",
+        Mallets,
+        6,
+        recorded(Sampled::new(&recs::CELESTA)).amp(0.001, 1.0, 1.0, 0.4).fx(FX.verb(0.3, 0.6)),
+        "Magical, fairy-tale bells",
+    ),
     p(
         "music-box",
         "Music box",
@@ -1543,7 +1555,15 @@ pub const PRESETS: &[Preset] = &[
         recorded(Sampled::new(&recs::STEELPAN)).amp(0.001, 1.0, 1.0, 1.0).fx(FX.verb(0.2, 0.45)),
         "Sunny Caribbean steel drum",
     ),
-    p("handpan", "Handpan", "Handpan", Mallets, 4, Sound::new(Engine::Modal(Modal { hard: 0.3, ..modal(modal::HANDPAN) })).fx(FX.verb(0.35, 0.7)), "Meditative, singing steel"),
+    p(
+        "handpan",
+        "Handpan",
+        "Handpan",
+        Mallets,
+        5,
+        recorded(Sampled::new(&recs::HANG)).amp(0.001, 1.0, 1.0, 1.5).fx(FX.verb(0.35, 0.7)),
+        "Meditative, singing steel (a hang in D minor: truest in D minor or F major)",
+    ),
     p(
         "tubular-bells",
         "Tubular bells",
@@ -1558,9 +1578,9 @@ pub const PRESETS: &[Preset] = &[
         "Church bell",
         "Church bell",
         Mallets,
-        4,
-        Sound::new(Engine::Modal(Modal { hard: 0.8, shorten: 0.2, ..modal(modal::CHURCH_BELL) })).fx(FX.verb(0.45, 1.0)),
-        "Big bronze bell tolling",
+        5,
+        recorded(Sampled::new(&recs::CARILLON)).amp(0.001, 1.0, 1.0, 3.0).poly(10).fx(FX.verb(0.45, 1.0)),
+        "Bronze bells of an Amsterdam carillon tolling",
     ),
     p("gamelan", "Gamelan", "Gamelan", Mallets, 5, Sound::new(Engine::Modal(modal(modal::GAMELAN))).fx(FX.verb(0.25, 0.6)), "Shimmering Indonesian gongs and bars"),
     p("toy-piano", "Toy piano", "Toy piano", Mallets, 6, Sound::new(Engine::Modal(Modal { hard: 0.8, ..modal(modal::TOY_PIANO) })).fx(FX.verb(0.2, 0.4)), "Tinkly and a little out of tune"),
@@ -1667,11 +1687,8 @@ pub const PRESETS: &[Preset] = &[
         "Accordion",
         World,
         5,
-        Sound::new(Engine::Formant(Formant { bright: 0.55, reed2: 14.0, air: 0.03, chiff: 0.0, ..REED }))
-            .amp(0.03, 0.2, 0.95, 0.1)
-            .poly(10)
-            .fx(FX.verb(0.15, 0.4)),
-        "Wheezing, wobbling musette reeds",
+        recorded(Sampled::new(&recs::ACCORDION)).vel(0.3).amp(0.03, 0.2, 0.95, 0.12).poly(10).fx(FX.verb(0.15, 0.4)),
+        "Wheezing, wobbling reeds of a button accordion",
     ),
     p(
         "bansuri",
@@ -1759,7 +1776,13 @@ pub const PRESETS: &[Preset] = &[
         "Choir",
         Voices,
         4,
-        Sound::new(Engine::Formant(CHOIR)).amp(0.25, 0.4, 0.9, 0.6).poly(10).vibrato(5.0, 10.0, 0.3).drift(6.0).breathy().fx(FX.verb(0.45, 0.85)),
+        recorded(Sampled::new(&recs::CHOIR).unison(3, 14.0, 0.03))
+            .amp(0.25, 0.4, 1.0, 0.6)
+            .poly(10)
+            .vibrato(5.0, 8.0, 0.3)
+            .drift(4.0)
+            .breathy()
+            .fx(FX.verb(0.45, 0.85)),
         "A big choir singing aah",
     ),
     p(
@@ -1768,13 +1791,13 @@ pub const PRESETS: &[Preset] = &[
         "Choir",
         Voices,
         4,
-        Sound::new(Engine::Formant(Formant { peaks: formant::OO, bright: 0.3, ..CHOIR }))
-            .amp(0.25, 0.4, 0.9, 0.6)
+        recorded(Sampled::new(&recs::CHOIR_OH).unison(3, 14.0, 0.03))
+            .amp(0.25, 0.4, 1.0, 0.6)
             .poly(10)
-            .vibrato(5.0, 10.0, 0.3)
-            .drift(6.0)
+            .vibrato(5.0, 8.0, 0.3)
+            .drift(4.0)
             .breathy()
-            .fx(FX.verb(0.45, 0.85)),
+            .fx(FX.eq(0.0, 0.0, 2500.0, -2.0).verb(0.45, 0.85)),
         "Soft, rounded ooh",
     ),
     p(
@@ -1783,11 +1806,11 @@ pub const PRESETS: &[Preset] = &[
         "Choir",
         Voices,
         5,
-        Sound::new(Engine::Formant(Formant { peaks: formant::AH_HIGH, bright: 0.45, unison: 4, ..CHOIR }))
-            .amp(0.3, 0.4, 0.9, 0.8)
+        recorded(Sampled::new(&recs::CHOIR).unison(4, 16.0, 0.04))
+            .amp(0.3, 0.4, 1.0, 0.8)
             .poly(10)
-            .vibrato(5.2, 12.0, 0.3)
-            .drift(6.0)
+            .vibrato(5.2, 10.0, 0.3)
+            .drift(4.0)
             .breathy()
             .fx(FX.verb(0.5, 0.95)),
         "High, heavenly voices",
@@ -1827,13 +1850,14 @@ pub const PRESETS: &[Preset] = &[
         "Solo voice",
         Voices,
         5,
-        Sound::new(Engine::Formant(Formant { peaks: formant::OO, bright: 0.35, direct: 0.15, air: 0.06, ..Formant::new() }))
-            .amp(0.08, 0.3, 0.9, 0.3)
+        // The soprano's "oh", its brightness taken off towards an "ooh".
+        recorded(Sampled::new(&recs::SOPRANO_OH))
+            .amp(0.08, 0.3, 1.0, 0.3)
             .mono(true, 0.06)
-            .vibrato(5.2, 16.0, 0.35)
-            .drift(8.0)
+            .vibrato(5.2, 14.0, 0.35)
+            .drift(3.0)
             .breathy()
-            .fx(FX.verb(0.35, 0.7)),
+            .fx(FX.eq(0.0, -2.0, 2500.0, -4.0).verb(0.35, 0.7)),
         "A gentle solo voice",
     )
     .root(),
@@ -1843,11 +1867,11 @@ pub const PRESETS: &[Preset] = &[
         "Solo voice",
         Voices,
         5,
-        Sound::new(Engine::Formant(Formant { peaks: formant::AH_HIGH, bright: 0.5, direct: 0.15, air: 0.05, ..Formant::new() }))
-            .amp(0.1, 0.3, 0.9, 0.4)
+        recorded(Sampled::new(&recs::SOPRANO))
+            .amp(0.1, 0.3, 1.0, 0.4)
             .mono(true, 0.05)
-            .vibrato(5.5, 22.0, 0.3)
-            .drift(8.0)
+            .vibrato(5.5, 18.0, 0.3)
+            .drift(3.0)
             .breathy()
             .fx(FX.verb(0.45, 0.9)),
         "A wordless voice soaring over a score",
@@ -1952,20 +1976,12 @@ pub const PRESETS: &[Preset] = &[
         "Bowed metal",
         Cinematic,
         5,
-        Sound::new(Engine::Fm(Fm {
-            ops: [
-                Op::new(1.0, 1.0, env(1.2, 2.0, 0.85, 3.0), 0.2),
-                Op::new(3.17, 0.35, env(1.5, 3.0, 0.6, 3.0), 0.3),
-                Op::new(2.41, 0.5, env(2.0, 2.0, 0.8, 3.0), 0.2),
-                Op::new(5.83, 0.25, env(2.0, 3.0, 0.5, 3.0), 0.3),
-            ],
-            algo: Algo::Pairs,
-            feedback: 0.1,
-            level: 0.8,
-        }))
-        .poly(10)
-        .drift(4.0)
-        .fx(FX.chorus(0.2, 0.15).verb(0.55, 1.0)),
+        recorded(Sampled::new(&recs::BOWED_CYMBAL))
+            .vel(0.4)
+            .amp(0.3, 1.0, 1.0, 3.0)
+            .poly(10)
+            .drift(4.0)
+            .fx(FX.chorus(0.2, 0.15).verb(0.55, 1.0)),
         "An eerie, singing shimmer of bowed metal",
     ),
     p(
@@ -2087,11 +2103,12 @@ pub const PRESETS: &[Preset] = &[
         "Choir",
         Voices,
         4,
-        Sound::new(Engine::Formant(Formant { bright: 0.55, bloom: 0.4, bloom_time: 0.3, spread: 16.0, stereo: 0.9, ..CHOIR }))
-            .amp(0.2, 0.4, 0.95, 0.8)
+        recorded(Sampled::new(&recs::CHOIR).unison(4, 18.0, 0.03))
+            .amp(0.2, 0.4, 1.0, 0.8)
             .poly(12)
-            .vibrato(5.0, 12.0, 0.3)
-            .drift(6.0)
+            .vibrato(5.0, 10.0, 0.3)
+            .drift(4.0)
+            .spread(0.6)
             .breathy()
             .fx(FX.eq(2.0, 1.5, 1200.0, 0.0).verb(0.55, 1.0)),
         "A massive choir for film battles and finales",
@@ -2161,11 +2178,11 @@ pub const PRESETS: &[Preset] = &[
         "Solo voice",
         Voices,
         5,
-        Sound::new(Engine::Formant(Formant { peaks: formant::AH_HIGH, bright: 0.55, direct: 0.15, air: 0.04, ..Formant::new() }))
-            .amp(0.06, 0.3, 0.9, 0.35)
+        recorded(Sampled::new(&recs::SOPRANO))
+            .amp(0.06, 0.3, 1.0, 0.35)
             .mono(true, 0.05)
-            .vibrato(5.8, 30.0, 0.25)
-            .drift(6.0)
+            .vibrato(5.8, 22.0, 0.3)
+            .drift(3.0)
             .breathy()
             .fx(FX.verb(0.4, 0.85)),
         "A clear, operatic soprano",
@@ -2177,11 +2194,11 @@ pub const PRESETS: &[Preset] = &[
         "Solo voice",
         Voices,
         4,
-        Sound::new(Engine::Formant(Formant { peaks: formant::AH, bright: 0.5, direct: 0.2, air: 0.04, ..Formant::new() }))
-            .amp(0.06, 0.3, 0.9, 0.3)
+        recorded(Sampled::new(&recs::TENOR))
+            .amp(0.06, 0.3, 1.0, 0.3)
             .mono(true, 0.05)
-            .vibrato(5.5, 24.0, 0.3)
-            .drift(6.0)
+            .vibrato(5.5, 18.0, 0.3)
+            .drift(3.0)
             .breathy()
             .fx(FX.verb(0.35, 0.75)),
         "A ringing male voice",
@@ -2284,22 +2301,13 @@ pub const PRESETS: &[Preset] = &[
         "Bamboo flute",
         World,
         6,
-        Sound::new(Engine::Formant(Formant {
-            pure: 0.45,
-            bright: 0.45,
-            peaks: [(2600.0, 0.4, 6.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)],
-            direct: 0.8,
-            air: 0.22,
-            chiff: 0.45,
-            growl: 0.06,
-            ..FLUTE
-        }))
-        .amp(0.03, 0.2, 0.9, 0.12)
-        .mono(true, 0.06)
-        .vibrato(5.5, 20.0, 0.3)
-        .drift(6.0)
-        .breathy()
-        .fx(FX.verb(0.3, 0.6)),
+        recorded(Sampled::new(&recs::DIZI))
+            .amp(0.03, 0.2, 1.0, 0.12)
+            .mono(true, 0.06)
+            .vibrato(5.5, 14.0, 0.35)
+            .drift(2.0)
+            .breathy()
+            .fx(FX.verb(0.3, 0.6)),
         "Bright Chinese flute with a buzzing membrane",
     )
     .root(),
@@ -2447,19 +2455,7 @@ pub const PRESETS: &[Preset] = &[
         "Didgeridoo",
         World,
         3,
-        Sound::new(Engine::Formant(Formant {
-            peaks: [(200.0, 1.0, 4.0), (1100.0, 0.6, 6.0), (2200.0, 0.3, 6.0), (0.0, 0.0, 1.0)],
-            bright: 0.4,
-            direct: 0.2,
-            growl: 0.12,
-            air: 0.05,
-            air_hz: 800.0,
-            ..Formant::new()
-        }))
-        .amp(0.05, 0.2, 1.0, 0.2)
-        .mono(true, 0.05)
-        .drift(2.0)
-        .fx(FX.verb(0.25, 0.6)),
+        recorded(Sampled::new(&recs::DIDGERIDOO)).vel(0.3).amp(0.06, 0.2, 1.0, 0.3).mono(true, 0.05).drift(2.0).fx(FX.verb(0.25, 0.6)),
         "The droning, growling wooden horn of Australia",
     )
     .root(),
@@ -2540,22 +2536,14 @@ pub const PRESETS: &[Preset] = &[
         "Bass clarinet",
         "Clarinet",
         Winds,
-        3,
-        Sound::new(Engine::Formant(Formant {
-            src: Wave::Square,
-            bright: 0.3,
-            peaks: [(900.0, 0.4, 3.0), (2000.0, 0.2, 4.0), (0.0, 0.0, 1.0), (0.0, 0.0, 1.0)],
-            direct: 0.8,
-            air: 0.07,
-            chiff: 0.12,
-            ..Formant::new()
-        }))
-        .amp(0.05, 0.2, 0.9, 0.15)
-        .mono(true, 0.04)
-        .vibrato(5.0, 4.0, 0.8)
-        .drift(3.0)
-        .breathy()
-        .fx(FX.verb(0.25, 0.55)),
+        4,
+        recorded(Sampled::new(&recs::CLARINET_BASS))
+            .amp(0.03, 0.2, 1.0, 0.15)
+            .mono(true, 0.04)
+            .vibrato(5.0, 3.0, 0.8)
+            .drift(2.0)
+            .breathy()
+            .fx(FX.verb(0.25, 0.55)),
         "Dark, velvety low clarinet",
     )
     .root(),
@@ -2624,6 +2612,37 @@ pub const PRESETS: &[Preset] = &[
             .fx(FX.verb(0.5, 0.95)),
         "Noble horns for heroic film themes",
     ),
+    // World.
+    p(
+        "dan-tranh",
+        "Dan tranh",
+        "Dan tranh",
+        World,
+        5,
+        recorded(Sampled::new(&recs::DAN_TRANH)).amp(0.001, 1.0, 1.0, 1.0).fx(FX.verb(0.25, 0.55)),
+        "Vietnamese zither: bright, ringing plucked strings",
+    ),
+    // Bells and mallets.
+    p("balafon", "Balafon", "Balafon", Mallets, 5, recorded(Sampled::new(&recs::BALAFON)).amp(0.001, 1.0, 1.0, 0.8).fx(FX.verb(0.15, 0.4)), "West African wooden xylophone"),
+    p(
+        "hand-chimes",
+        "Hand chimes",
+        "Hand chimes",
+        Mallets,
+        5,
+        recorded(Sampled::new(&recs::HAND_CHIMES)).amp(0.001, 1.0, 1.0, 2.0).fx(FX.verb(0.3, 0.7)),
+        "Pure, ringing tuned bells held in the hand",
+    ),
+    // Strings.
+    p(
+        "harp-folk",
+        "Folk harp",
+        "Harp",
+        Strings,
+        4,
+        recorded(Sampled::new(&recs::FOLK_HARP)).poly(16).amp(0.001, 1.0, 1.0, 1.5).fx(FX.verb(0.25, 0.6)),
+        "A small harp for folk and Celtic tunes",
+    ),
 ];
 
 /// How much louder or quieter each preset is played so that all of them sit at about the same loudness (dB, measured
@@ -2643,88 +2662,88 @@ static TRIM: &[(&str, f32)] = &[
     ("perc-latin", -4.7),
     ("perc-cajon", -3.3),
     ("perc-cinematic", -10.6),
-    ("perc-tabla", -14.0),
+    ("perc-tabla", -12.8),
     ("perc-dhol", -8.1),
-    ("piano-grand", -4.5),
-    ("piano-pop", -4.8),
+    ("piano-grand", -4.6),
+    ("piano-pop", -4.9),
     ("piano-felt", -4.2),
-    ("piano-upright", -9.9),
-    ("piano-honky", -7.8),
-    ("piano-lofi", -8.9),
-    ("piano-ambient", -4.3),
-    ("ep-tine", -10.3),
-    ("ep-suitcase", -8.8),
-    ("ep-fm", -10.5),
+    ("piano-upright", -9.0),
+    ("piano-honky", -7.1),
+    ("piano-lofi", -8.1),
+    ("piano-ambient", -4.5),
+    ("ep-tine", -12.0),
+    ("ep-suitcase", -10.0),
+    ("ep-fm", -11.1),
     ("ep-reed", -8.5),
-    ("ep-dusty", -10.3),
+    ("ep-dusty", -11.7),
     ("organ-rock", -13.8),
     ("organ-jazz", -11.9),
     ("organ-gospel", -11.8),
-    ("organ-church", -6.9),
-    ("organ-combo", -11.8),
+    ("organ-church", -7.2),
+    ("organ-combo", -15.8),
     ("organ-soft", -10.9),
-    ("harpsichord", -9.0),
+    ("harpsichord", -8.1),
     ("clav", -0.8),
-    ("acoustic-steel", -0.5),
-    ("acoustic-finger", -14.9),
-    ("acoustic-nylon", -15.4),
+    ("acoustic-steel", -10.0),
+    ("acoustic-finger", -10.0),
+    ("acoustic-nylon", -9.5),
     ("acoustic-twelve", -0.8),
-    ("acoustic-bedroom", -15.4),
-    ("acoustic-flamenco", 2.5),
-    ("electric-clean", -5.2),
-    ("electric-chorus", -3.7),
-    ("electric-crunch", -11.2),
-    ("electric-lead", -8.1),
-    ("electric-metal", -3.7),
-    ("electric-fuzz", -4.6),
-    ("electric-ambient", -4.0),
-    ("electric-surf", 0.0),
-    ("electric-funk", -1.0),
-    ("electric-jangle", -3.8),
-    ("electric-blues", -11.7),
-    ("electric-dream", -6.3),
-    ("electric-skank", -0.4),
-    ("ukulele", -11.8),
+    ("acoustic-bedroom", -10.1),
+    ("acoustic-flamenco", -9.5),
+    ("electric-clean", -3.9),
+    ("electric-chorus", -2.5),
+    ("electric-crunch", -9.8),
+    ("electric-lead", -7.7),
+    ("electric-metal", -4.0),
+    ("electric-fuzz", -4.5),
+    ("electric-ambient", 5.2),
+    ("electric-surf", -4.7),
+    ("electric-funk", 0.4),
+    ("electric-jangle", -6.4),
+    ("electric-blues", -9.3),
+    ("electric-dream", -6.1),
+    ("electric-skank", 0.5),
+    ("ukulele", -7.4),
     ("mandolin", -1.4),
-    ("banjo", -3.0),
-    ("bass-finger", -11.2),
-    ("bass-pick", -5.5),
+    ("banjo", -4.4),
+    ("bass-finger", -4.6),
+    ("bass-pick", -8.1),
     ("bass-slap", -1.0),
-    ("bass-upright", -4.1),
-    ("bass-fretless", -10.5),
+    ("bass-upright", -3.5),
+    ("bass-fretless", -2.4),
     ("synthbass-fat", -9.9),
     ("synthbass-acid", -15.4),
     ("synthbass-sub", -9.0),
     ("synthbass-reese", -11.3),
     ("synthbass-fm", -4.9),
     ("synthbass-funk", -12.6),
-    ("violin", -8.4),
-    ("cello", -7.3),
-    ("contrabass", -3.3),
-    ("strings-ensemble", -8.3),
-    ("strings-cinematic", -5.2),
-    ("strings-staccato", -5.8),
-    ("strings-pizzicato", -5.4),
-    ("harp", -8.1),
-    ("flute", -10.7),
-    ("flute-alto", -7.0),
-    ("recorder", -8.3),
+    ("violin", -10.0),
+    ("cello", -7.8),
+    ("contrabass", -8.0),
+    ("strings-ensemble", -8.4),
+    ("strings-cinematic", -5.3),
+    ("strings-staccato", -7.4),
+    ("strings-pizzicato", -4.2),
+    ("harp", -2.4),
+    ("flute", -13.2),
+    ("flute-alto", -10.6),
+    ("recorder", -11.0),
     ("panflute", -6.8),
-    ("clarinet", -6.4),
-    ("oboe", -11.8),
+    ("clarinet", -9.9),
+    ("oboe", -11.5),
     ("sax-alto", -10.1),
-    ("sax-tenor", -5.2),
-    ("harmonica", -8.3),
-    ("ocarina", -9.7),
+    ("sax-tenor", -6.5),
+    ("harmonica", -9.9),
+    ("ocarina", -11.0),
     ("whistle-tin", -7.4),
-    ("trumpet", -5.0),
-    ("trumpet-muted", 2.1),
-    ("trumpet-western", -5.0),
-    ("trombone", -4.3),
-    ("horn", -4.7),
+    ("trumpet", -5.5),
+    ("trumpet-muted", -4.1),
+    ("trumpet-western", -5.6),
+    ("trombone", -4.9),
+    ("horn", -7.2),
     ("tuba", -8.4),
-    ("brass-section", -7.4),
-    ("brass-epic", -11.5),
+    ("brass-section", -9.1),
+    ("brass-epic", -11.8),
     ("lead-saw", -11.8),
     ("lead-square", -13.1),
     ("lead-chip", -12.3),
@@ -2743,17 +2762,17 @@ static TRIM: &[(&str, f32)] = &[
     ("pluck-synth", -3.8),
     ("pluck-arp", -2.1),
     ("pluck-fm-bells", -10.9),
-    ("marimba", -12.9),
-    ("xylophone", -6.6),
-    ("vibraphone", -7.9),
+    ("marimba", -12.7),
+    ("xylophone", -7.4),
+    ("vibraphone", -9.1),
     ("glockenspiel", -9.1),
-    ("celesta", -7.2),
+    ("celesta", -7.9),
     ("music-box", -7.5),
-    ("kalimba", -9.5),
-    ("steel-pan", -9.3),
-    ("handpan", -7.2),
-    ("tubular-bells", -7.3),
-    ("church-bell", -5.5),
+    ("kalimba", -4.3),
+    ("steel-pan", -7.4),
+    ("handpan", -5.6),
+    ("tubular-bells", -7.1),
+    ("church-bell", -12.4),
     ("gamelan", -7.2),
     ("toy-piano", -3.7),
     ("crotales", -9.2),
@@ -2764,19 +2783,19 @@ static TRIM: &[(&str, f32)] = &[
     ("shamisen", 1.3),
     ("oud", -0.4),
     ("harmonium", -4.4),
-    ("accordion", -7.6),
+    ("accordion", -9.6),
     ("bansuri", -7.6),
     ("shakuhachi", -6.7),
     ("duduk", 0.2),
     ("shehnai", -4.2),
-    ("erhu", -9.4),
-    ("choir-aah", 3.2),
-    ("choir-ooh", 1.6),
-    ("choir-angels", 0.1),
+    ("erhu", -9.9),
+    ("choir-aah", -5.8),
+    ("choir-ooh", -7.2),
+    ("choir-angels", -5.5),
     ("choir-hum", -4.4),
-    ("choir-monks", -3.8),
-    ("voice-ooh", -8.3),
-    ("voice-aah", -3.4),
+    ("choir-monks", -4.1),
+    ("voice-ooh", -7.7),
+    ("voice-aah", -6.9),
     ("voice-whistle", -8.2),
     ("voice-robot", -2.5),
     ("fx-metal", -11.3),
@@ -2786,48 +2805,52 @@ static TRIM: &[(&str, f32)] = &[
     ("metal-plate", -4.8),
     ("metal-pipe", -8.1),
     ("metal-anvil", -4.9),
-    ("metal-bowed", 1.5),
+    ("metal-bowed", 7.1),
     ("metal-saw", -10.1),
     ("metal-bowed-vibes", -3.8),
     ("braam", -13.5),
     ("braam-distorted", -5.8),
     ("tension-drone", 6.9),
     ("tension-pulse", -1.4),
-    ("choir-epic", 0.7),
+    ("choir-epic", -7.3),
     ("choir-boys", -3.9),
-    ("choir-dark", -3.7),
+    ("choir-dark", -4.0),
     ("choir-whisper", -0.7),
     ("choir-gospel", 0.7),
-    ("voice-soprano", -3.2),
-    ("voice-tenor", 1.2),
-    ("voice-bass", -5.3),
+    ("voice-soprano", -6.9),
+    ("voice-tenor", -4.9),
+    ("voice-bass", -5.4),
     ("voice-breathy", -2.3),
     ("voice-throat", -1.6),
     ("voice-digital-choir", -0.8),
     ("voice-vocoder", -3.1),
     ("voice-choir-pad", 10.1),
-    ("flute-dizi", -5.5),
+    ("flute-dizi", -6.2),
     ("flute-xiao", -8.1),
     ("flute-quena", -6.9),
     ("flute-ney", -7.1),
     ("flute-bansuri-bass", -7.0),
     ("flute-native", -7.4),
-    ("bagpipes-highland", -9.7),
+    ("bagpipes-highland", -10.9),
     ("bagpipes-uilleann", -5.3),
     ("bagpipes-gaita", -5.5),
     ("tanpura", -1.1),
-    ("didgeridoo", -3.8),
+    ("didgeridoo", -4.9),
     ("guzheng", -2.2),
     ("kora", -13.3),
-    ("bassoon", -7.0),
-    ("piccolo", -7.1),
+    ("bassoon", -6.7),
+    ("piccolo", -11.4),
     ("whistle-low", -7.3),
-    ("clarinet-bass", -6.6),
-    ("sax-baritone", -1.8),
-    ("strings-tremolo", -1.9),
+    ("clarinet-bass", -5.7),
+    ("sax-baritone", -1.6),
+    ("strings-tremolo", -6.5),
     ("strings-low", -7.4),
-    ("viola", -7.4),
-    ("horn-section", -7.0),
+    ("viola", -9.0),
+    ("horn-section", -9.0),
+    ("dan-tranh", -6.0),
+    ("balafon", -4.3),
+    ("hand-chimes", -12.8),
+    ("harp-folk", -7.5),
 ];
 
 impl Preset {
