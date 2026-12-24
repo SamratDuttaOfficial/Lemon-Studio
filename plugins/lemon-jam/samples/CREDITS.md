@@ -10,9 +10,9 @@ Rhodes electric piano's and the dizi's recordings are under the
 below.
 
 [`pack.py`](pack.py) picks the recordings, downloads them from where the libraries are kept (GitHub, GitLab, the
-Internet Archive and Zenodo), and trims, tunes, loops, levels and resamples each one into a mono, 16-bit FLAC file in this folder (one folder per
-instrument or drum). It also writes [`src/dsp/recs.rs`](../src/dsp/recs.rs), which builds them into the plugin and
-tells the sampler where each note's loop is. To pack them again:
+Internet Archive and Zenodo), and trims, tunes, loops, levels and resamples each one into a mono, 16-bit FLAC file in
+this folder (one folder per instrument or drum). It also writes [`src/dsp/recs.rs`](../src/dsp/recs.rs), which builds
+them into the plugin and tells the sampler where each note's loop is. To pack them again:
 
     python -I pack.py --cache DIR fetch
     python -I pack.py --cache DIR pack
@@ -58,7 +58,7 @@ Files, https://zenodo.org/records/6333932, by Hsien Han Ng, Yi Xian Tan, Teck Se
 [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Lemon Jam plays the standard fingering of each note, with
 the membrane on, trimmed, looped, levelled and resampled.
 
-The other sounds (the synths, the reed electric piano, the drawbar organs, the clavinet, the twelve-string guitar,
-the mandolin, the music box, the singing bowl, the sitar and the other world instruments that no free recording was
-found for, the humming and children's choirs, the manjira, the drum machines, most of the film sounds and more) are made by Lemon Jam's own synths as they play, from recipes in
-[`src/catalog.rs`](../src/catalog.rs).
+The other sounds (the synths, the reed electric piano, the drawbar organs, the clavinet, the twelve-string guitar, the
+mandolin, the music box, the singing bowl, the sitar and the other world instruments that no free recording was found
+for, the humming and children's choirs, the manjira, the drum machines, most of the film sounds and more) are made by
+Lemon Jam's own synths as they play, from recipes in [`src/catalog.rs`](../src/catalog.rs).
